@@ -23,7 +23,9 @@ export async function authFetch(
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(url, {
+  // Route legacy API addresses through this portal in both local and hosted builds.
+  const requestUrl = url.replace(/^http:\/\/(127\.0\.0\.1|localhost):8000(?=\/|$)/, "/api");
+  const response = await fetch(requestUrl, {
     ...options,
     headers,
   });

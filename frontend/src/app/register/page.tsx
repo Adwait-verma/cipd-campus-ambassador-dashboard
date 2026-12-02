@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import BrandLogo from "@/components/BrandLogo";
+import PasswordInput from "@/components/PasswordInput";
 
 export default function RegisterPage() {
   const [form, setForm] = useState({
@@ -58,7 +59,7 @@ export default function RegisterPage() {
     }
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/register", {
+      const response = await fetch("/api/register", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -198,7 +199,7 @@ export default function RegisterPage() {
 
                 <div>
                   <label className="text-xs font-semibold uppercase tracking-wider text-gray-600">
-                    College email
+                    Email
                   </label>
 
                   <input
@@ -207,7 +208,7 @@ export default function RegisterPage() {
                     onChange={(e) =>
                       updateField("email", e.target.value)
                     }
-                    placeholder="you@college.edu"
+                    placeholder="you@example.com"
                     className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none transition focus:border-[#54B9B4]"
                   />
                 </div>
@@ -277,7 +278,7 @@ export default function RegisterPage() {
                     Password
                   </label>
 
-                  <input
+                  <PasswordInput
                     type="password"
                     value={form.password}
                     onChange={(e) =>
@@ -293,7 +294,7 @@ export default function RegisterPage() {
                     Confirm password
                   </label>
 
-                  <input
+                  <PasswordInput
                     type="password"
                     value={form.confirmPassword}
                     onChange={(e) =>

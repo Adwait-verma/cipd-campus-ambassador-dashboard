@@ -461,13 +461,6 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
-class MetricVerificationRequest(BaseModel):
-    reach_count: int = 0
-    likes_count: int = 0
-    comments_count: int = 0
-    shares_count: int = 0
-    saves_count: int = 0
-    views_impressions: int = 0
 
 class AdminSettingsRequest(BaseModel):
     whatsapp_group_invite_url: str
@@ -750,6 +743,16 @@ def get_admin_activity_logs(
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready():
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1 FROM users LIMIT 1"))
+    except Exception:
+        raise HTTPException(status_code=503, detail="Database is not ready")
+    return {"status": "ready"}
 
 
 @app.get("/db-check")
@@ -1609,9 +1612,8 @@ def instagram_authorize(
         "client_id": INSTAGRAM_APP_ID,
         "redirect_uri": INSTAGRAM_REDIRECT_URI,
         "response_type": "code",
-        # instagram_business_basic is the self-serve scope covering
-        # profile + media read access for Business/Creator accounts.
-        "scope": "instagram_business_basic",
+        # Basic connects the account; insights grants access to campaign metrics.
+        "scope": "instagram_business_basic,instagram_business_manage_insights",
         "state": create_oauth_state(current_user["user_id"]),
     }
 
@@ -2898,131 +2900,12 @@ def get_admin_ambassador_detail(
         )
 
 
-@app.post("/admin/campaign-posts/{post_id}/verify")
-def verify_campaign_post(
-    post_id: int,
-    data: MetricVerificationRequest,
-    current_user: dict = Depends(require_admin),
-):
-    try:
-        metric_values = [
-            data.reach_count,
-            data.likes_count,
-            data.comments_count,
-            data.shares_count,
-            data.saves_count,
-            data.views_impressions,
-        ]
-
-        if any(value < 0 for value in metric_values):
-            raise HTTPException(
-                status_code=400,
-                detail="Metrics cannot be negative."
-            )
-
-        with engine.begin() as conn:
-
-            post = conn.execute(
-                text("""
-                    SELECT cp.post_id,cp.campaign_id,c.end_date,c.finalized_at
-                    FROM instagram_campaign_posts cp JOIN campaigns c USING(campaign_id)
-                    WHERE cp.post_id = :post_id
-                """),
-                {"post_id": post_id},
-            ).fetchone()
-
-            if not post:
-                raise HTTPException(
-                    status_code=404,
-                    detail="Campaign post not found."
-                )
-
-            conn.execute(text('SELECT pg_advisory_xact_lock(826033,:id)'), {'id':post.campaign_id})
-            closed = conn.execute(text("""SELECT finalized_at IS NOT NULL OR end_date<
-                (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::DATE FROM campaigns WHERE campaign_id=:id"""), {'id':post.campaign_id}).scalar()
-            if closed:
-                raise HTTPException(409,'Campaign has ended; its metrics and ranking are fixed.')
-
-            conn.execute(
-                text("""
-                    UPDATE campaign_posts
-                    SET is_verified = TRUE
-                    WHERE post_id = :post_id
-                """),
-                {"post_id": post_id},
-            )
-
-            snapshot = conn.execute(
-                text("""
-                    INSERT INTO metric_snapshots (
-                        post_id,
-                        likes_count,
-                        comments_count,
-                        shares_count,
-                        views_impressions,
-                        reach_count,
-                        saves_count
-                    )
-                    VALUES (
-                        :post_id,
-                        :likes_count,
-                        :comments_count,
-                        :shares_count,
-                        :views_impressions,
-                        :reach_count,
-                        :saves_count
-                    )
-                    RETURNING
-                        snapshot_id,
-                        post_id,
-                        fetched_at,
-                        likes_count,
-                        comments_count,
-                        shares_count,
-                        views_impressions,
-                        reach_count,
-                        saves_count
-                """),
-                {
-                    "post_id": post_id,
-                    "likes_count": data.likes_count,
-                    "comments_count": data.comments_count,
-                    "shares_count": data.shares_count,
-                    "views_impressions":
-                        data.views_impressions,
-                    "reach_count": data.reach_count,
-                    "saves_count": data.saves_count,
-                },
-            ).fetchone()
-            log_admin_activity(
-                conn,
-                current_user,
-                "CAMPAIGN_POST_VERIFIED",
-                f"Verified post #{post_id} and stored metric snapshot #{snapshot.snapshot_id}.",
-                "campaign_post",
-                post_id,
-            )
-
-        return {
-            "message":
-                "Post verified and metrics saved successfully.",
-            "snapshot": dict(snapshot._mapping),
-        }
-
-    except HTTPException:
-        raise
-
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to verify post: {e}"
-        )
 @app.post("/admin/campaign-posts/{post_id}/sync-instagram-metrics")
 def sync_instagram_metrics(
     post_id: int,
     current_user: dict = Depends(require_admin),
 ):
-    result = instagram_sync.sync_post(post_id, force=True)
+    result = instagram_sync.sync_post(post_id, force=True, manual=True)
     if result["changed"]:
         instagram_sync.recalculate(result["campaign_id"])
     with engine.begin() as conn:

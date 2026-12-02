@@ -1,0 +1,60 @@
+name: cipd-ambassador
+services:
+  db:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cipd_ambassadors
+      POSTGRES_USER: ambassador
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
+    volumes:
+      - ambassador_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ambassador -d cipd_ambassadors"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+  init:
+    build: ./backend
+    image: cipd-ambassador-backend:${RELEASE_TAG:-local}
+    env_file: ./deploy/.env
+    environment:
+      DATABASE_URL: postgresql://ambassador:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/cipd_ambassadors
+    command: ["python", "deployment_init.py"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    logging: *logging
+  backend:
+    build: ./backend
+    image: cipd-ambassador-backend:${RELEASE_TAG:-local}
+    restart: unless-stopped
+    env_file: ./deploy/.env
+    environment:
+      DATABASE_URL: postgresql://ambassador:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/cipd_ambassadors
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    logging: *logging
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_INTERNAL_URL: http://backend:8000
+    image: cipd-ambassador-frontend:${RELEASE_TAG:-local}
+    restart: unless-stopped
+    # SSH-tunnel preview only; not exposed to the college network or internet.
+    ports:
+      - "127.0.0.1:${AMBASSADOR_PREVIEW_PORT:-3100}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *logging
+volumes:
+  ambassador_db:

@@ -1,6 +1,7 @@
 "use client";
 
 import { authFetch } from "@/lib/api";
+import SyncPolicy from "@/components/SyncPolicy";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -204,6 +205,7 @@ export default function AmbassadorDashboard() {
           <p className="mt-1 text-sm text-gray-500">
             Here&apos;s how your CiPD campaign performance is looking.
           </p>
+          <SyncPolicy compact />
         </div>
 
         {/* Real rating */}

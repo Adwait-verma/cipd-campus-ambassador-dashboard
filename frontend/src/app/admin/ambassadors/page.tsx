@@ -1,7 +1,8 @@
 "use client";
 import { authFetch } from "@/lib/api";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import InstagramSyncMonitor from "@/components/InstagramSyncMonitor";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 type AmbassadorStatus = "ACTIVE" | "PENDING" | "SUSPENDED" | "LEFT";
 
@@ -42,9 +43,9 @@ export default function AdminAmbassadorsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [exportError, setExportError] = useState("");
+  const [actionHost, setActionHost] = useState<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    async function loadAmbassadors() {
+  const loadAmbassadors = useCallback(async () => {
       const storedUser = sessionStorage.getItem("cipd_user");
 
       if (!storedUser) {
@@ -71,6 +72,7 @@ export default function AdminAmbassadorsPage() {
         }
 
         setAmbassadors(data.ambassadors);
+        setError("");
       } catch {
         setError(
           "Could not connect to the backend. Make sure FastAPI is running."
@@ -78,10 +80,9 @@ export default function AdminAmbassadorsPage() {
       } finally {
         setLoading(false);
       }
-    }
-
-    loadAmbassadors();
   }, []);
+
+  useEffect(() => { queueMicrotask(() => void loadAmbassadors()); }, [loadAmbassadors]);
 
   const filtered = useMemo(() => {
     return ambassadors.filter((ambassador) => {
@@ -192,6 +193,7 @@ export default function AdminAmbassadorsPage() {
             campaign reach, ratings and verification status.
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={exportAmbassadors}
@@ -199,6 +201,8 @@ export default function AdminAmbassadorsPage() {
         >
           Export CSV
         </button>
+          <div ref={setActionHost} />
+        </div>
       </section>
 
       {exportError && (
@@ -206,6 +210,8 @@ export default function AdminAmbassadorsPage() {
           {exportError}
         </p>
       )}
+
+      <InstagramSyncMonitor actionHost={actionHost} onMetricsUpdated={loadAmbassadors} />
 
       {/* Real summary cards */}
       <section className="mb-6 grid grid-cols-1 gap-5 md:grid-cols-3">

@@ -1,0 +1,12 @@
+# Use only for public routing, after preview tests pass.
+services:
+  frontend:
+    networks:
+      default: {}
+      existing_cipd:
+        aliases:
+          - cipd-ambassador-portal
+networks:
+  existing_cipd:
+    external: true
+    name: cipd_default

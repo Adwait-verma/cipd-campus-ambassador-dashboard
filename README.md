@@ -2,9 +2,16 @@
 
 > **BTP group project:** Developed collaboratively for the CiPD Campus Ambassador Programme. Adwait Verma leads project coordination, technical integration, testing, and release management. Individual contributions remain attributable through the Git history.
 
+## Docker deployment
+
+See [the deployment handover](deploy/README.md) for the isolated Docker Compose
+setup, SSH-tunnel preview, production configuration, existing Caddy integration,
+acceptance checks, backups and rollback. This is separate from the live website's
+Compose stack; production deployment and end-to-end acceptance are still required.
+
 ## Project purpose
 
-This repository contains a demo dashboard for managing CiPD campus ambassador campaigns. Ambassadors register with email and mobile contact details, connect an Instagram Business/Creator account, join campaigns, submit campaign posts, and track ratings and awards. Administrators configure the programme WhatsApp group link, create campaigns, contact ambassadors, export the ambassador directory, verify reported metrics, and review rankings and analytics.
+This repository contains a demo dashboard for managing CiPD campus ambassador campaigns. Ambassadors register with email and mobile contact details, connect an Instagram Business/Creator account, join campaigns, submit campaign posts, and track ratings and awards. Administrators configure the programme WhatsApp group link, create campaigns, contact ambassadors, export the ambassador directory, sync Instagram metrics, and review rankings and analytics.
 
 ## Project leadership and collaboration
 
@@ -22,9 +29,9 @@ Registration creates a user and an ambassador profile. Login verifies the Argon2
 
 New ambassadors begin as `PENDING`. They become `ACTIVE` after their Instagram account is marked verified, and return to `PENDING` if Instagram is disconnected. Only active ambassadors participate in scoring, ranking, and awards.
 
-Administrators create campaigns with platform, schedule, and content requirements. An eligible ambassador can submit a campaign-post URL from their connected, verified Instagram account. The post remains pending until complete Instagram metrics are received automatically; manual verification remains an admin recovery action for independently checked metrics. The application then normalizes Instagram reach and engagement, weights them 30% and 70%, averages multiple post scores, assigns campaign rank and percentile, and awards three to five stars from that percentile. Stored ratings power awards, leaderboards, and analytics; analytics uses the latest metric snapshot for each post. Ambassadors can also maintain their own profile details.
+Administrators create campaigns with platform, schedule, and content requirements. An eligible ambassador can submit a campaign-post URL from their connected, verified Instagram account. The post remains pending until complete Instagram metrics are received automatically; manual metric entry is unavailable; admins can refresh one submission or start a background sync across all eligible ambassadors. The application then normalizes Instagram reach and engagement, weights them 30% and 70%, averages multiple post scores, assigns campaign rank and percentile, and awards three to five stars from that percentile. Stored ratings power awards, leaderboards, and analytics; analytics uses the latest metric snapshot for each post. Ambassadors can also maintain their own profile details.
 
-Registration remains open with or without a WhatsApp link. Registration queues one welcome email with onboarding and submission steps; it includes the admin-configured group invite when available. The first successful login also queues a missing welcome email for accounts created before this change. This is one message per account, not one per login. Before publishing a campaign, the admin sees the subject, message, and recipient count; confirmation then creates the campaign and queues exactly one email per registered ambassador. Administrators can also queue a one-time announcement for everyone or a selected ambassador. A background worker sends queued mail when SMTP delivery is enabled. On the first day of each month, it queues each ambassador's previous-month verified metrics and a top-10 benchmark based on the existing normalized leaderboard, including platform-level metrics. Unique database keys prevent duplicate welcome, campaign, or monthly emails.
+Registration remains open with or without a WhatsApp link. Registration queues one welcome email with onboarding and submission steps; it includes the admin-configured group invite when available. The same invite appears in How It Works and Help & Contact. The first successful login also queues a missing welcome email for accounts created before this change. This is one message per account, not one per login. Before publishing a campaign, the admin sees the subject, message, and recipient count; confirmation then creates the campaign and queues exactly one email per registered ambassador. Administrators can also queue a one-time announcement for everyone or a selected ambassador. A background worker sends queued mail when SMTP delivery is enabled. Monthly reports cover previous-month verified submissions and the existing normalized top-10 benchmark. Preparation waits for required metric refreshes and rating updates; failed refreshes hold reports for retry, while closed campaigns retain their final results. Unique database keys prevent duplicate welcome, campaign, or monthly emails.
 
 ## Windows setup
 

@@ -8,3 +8,6 @@ frontend/AGENTS.md
 frontend/CLAUDE.md
 frontend/.env*.local
 *.pyc
+deploy/.env
+deploy/backups/
+.deploy-artifacts/

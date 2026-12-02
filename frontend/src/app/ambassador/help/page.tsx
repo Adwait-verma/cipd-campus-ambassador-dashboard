@@ -11,6 +11,30 @@ type HelpContact = {
 export default function AmbassadorHelpPage() {
   const [contact, setContact] = useState<HelpContact | null>(null);
   const [error, setError] = useState("");
+  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [inviteLoaded, setInviteLoaded] = useState(false);
+  const [inviteError, setInviteError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    let running = false;
+    async function loadInvite() {
+      if (running || document.hidden) return;
+      running = true;
+      try {
+        const response = await authFetch("http://127.0.0.1:8000/ambassador/whatsapp-group");
+        const data = await response.json();
+        if (!response.ok) throw new Error("Could not load the group invite. Please try again later.");
+        if (active) { setInviteUrl(data.whatsapp_group_invite_url || null); setInviteLoaded(true); setInviteError(""); }
+      } catch {
+        if (active) setInviteError("Could not load the group invite. Please try again later.");
+      } finally { running = false; }
+    }
+    void loadInvite();
+    const timer = window.setInterval(loadInvite, 30000);
+    window.addEventListener("focus", loadInvite);
+    return () => { active = false; clearInterval(timer); window.removeEventListener("focus", loadInvite); };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -66,6 +90,15 @@ export default function AmbassadorHelpPage() {
             </a>
           </div>
         )}
+      </section>
+
+      <section className="mt-6 rounded-2xl border border-[#D5EBE9] bg-[#F1FAF9] p-6">
+        <h2 className="font-bold text-[#202629]">Official WhatsApp group</h2>
+        {inviteError ? <p role="alert" className="mt-2 text-sm text-red-700">{inviteError}</p> : !inviteLoaded ? <p className="mt-2 text-sm text-gray-600">Loading group invite...</p> : inviteUrl ? <>
+          <p className="mt-2 text-sm leading-6 text-gray-700">Use the invite provided by your administrator to join the programme group.</p>
+          <a href={inviteUrl} target="_blank" rel="noreferrer" className="mt-3 inline-block rounded-xl bg-[#238C89] px-5 py-3 text-sm font-semibold text-white">Join WhatsApp group ↗</a>
+          <p className="mt-2 text-xs leading-5 text-gray-600">WhatsApp will open the invite. Joining may require approval from a group administrator.</p>
+        </> : <p className="mt-2 text-sm text-gray-600">The administrator has not added a group invite yet. Please check again later.</p>}
       </section>
 
       <section className="mt-6 rounded-2xl border border-[#D5EBE9] bg-[#F1FAF9] p-6">
