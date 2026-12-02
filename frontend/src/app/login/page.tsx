@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import BrandLogo from "@/components/BrandLogo";
+import PasswordInput from "@/components/PasswordInput";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -22,7 +23,7 @@ export default function LoginPage() {
     }
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/login", {
+      const response = await fetch("/api/login", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -204,7 +205,7 @@ export default function LoginPage() {
                     setEmail(e.target.value);
                     setMessage("");
                   }}
-                  placeholder="you@college.edu"
+                  placeholder="you@example.com"
                   className="mt-2 w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-semibold text-[#202629] outline-none transition placeholder:font-medium placeholder:text-gray-500 focus:border-[#54B9B4] focus:ring-1 focus:ring-[#54B9B4]"
                 />
               </div>
@@ -215,7 +216,7 @@ export default function LoginPage() {
                   Password
                 </label>
 
-                <input
+                <PasswordInput
                   type="password"
                   value={password}
                   onChange={(e) => {

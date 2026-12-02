@@ -1,0 +1,6 @@
+# APPEND this separate site block to a COPY of the existing Caddyfile.
+# Replace the hostname; do not replace the existing file/site blocks.
+# Requires compose.ambassador.edge.yml and the existing cipd_default network.
+ambassadors.example.edu {
+    reverse_proxy cipd-ambassador-portal:3000
+}

@@ -75,3 +75,14 @@ test("a forbidden request does not discard the authenticated session", async () 
   assert.equal(ambassador.storage.get("cipd_token"), "ambassador-test-token");
   assert.equal(ambassador.context.window.location.href, "/");
 });
+
+test("hosted API requests stay on the portal and retain queries and authorization", async () => {
+  const admin = openWindow("admin-test-token");
+  await admin.fetch("http://127.0.0.1:8000/admin/activity-logs?page=2");
+  assert.equal(admin.requests[0].url, "/api/admin/activity-logs?page=2");
+  assert.equal(admin.requests[0].options.headers.get("Authorization"), "Bearer admin-test-token");
+  await admin.fetch("http://localhost:8000/health");
+  assert.equal(admin.requests[1].url, "/api/health");
+  await admin.fetch("/api/admin/overview");
+  assert.equal(admin.requests[2].url, "/api/admin/overview");
+});

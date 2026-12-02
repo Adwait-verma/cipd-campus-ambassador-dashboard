@@ -104,7 +104,7 @@ class WorkflowTests(unittest.TestCase):
         return [response({'like_count': 10, 'comments_count': 1}), response({'data': [
             {'name': name, 'values': [{'value': value}]} for name, value in metrics.items()]})]
 
-    def test_existing_instagram_oauth_flow_remains_unchanged(self):
+    def test_instagram_oauth_requests_insights_and_preserves_token_exchange(self):
         self.instagram_fixture()
         user = {'user_id':4,'role':'AMBASSADOR'}
         config = dict(INSTAGRAM_APP_ID='test-app',INSTAGRAM_APP_SECRET='test-secret',
@@ -115,7 +115,7 @@ class WorkflowTests(unittest.TestCase):
             url = main.instagram_authorize(user)['authorize_url']
             self.assertEqual(urlparse(url).hostname,'api.instagram.com')
             params = parse_qs(urlparse(url).query)
-            self.assertEqual(params['scope'],['instagram_business_basic'])
+            self.assertEqual(params['scope'],['instagram_business_basic,instagram_business_manage_insights'])
             with patch('main.requests.post',return_value=response({'access_token':'test-short'})), patch('main.requests.get',side_effect=[
                 response({'access_token':'test-long','expires_in':5184000}),
                 response({'id':'original-app-id','username':'test-professional','followers_count':12}),
@@ -127,6 +127,91 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(main.decrypt_token(row.access_token),'test-long')
             self.assertEqual(row.platform_user_id,'original-app-id')
             self.assertIsNotNone(row.token_expires_at)
+
+    def test_manual_metric_entry_endpoint_is_removed(self):
+        self.assertNotIn('/admin/campaign-posts/{post_id}/verify', main.app.openapi()['paths'])
+
+    def test_sync_all_covers_all_ambassadors_and_refreshes_visible_metrics(self):
+        campaign = self.instagram_fixture(count=2)
+        self.conn.execute(text("UPDATE campaigns SET mandatory_hashtag='#CiPDLaunch' WHERE campaign_id=:id"), {'id':campaign})
+        self.conn.execute(text("""INSERT INTO social_accounts(ambassador_id,platform,platform_user_id,profile_handle,verified,access_token)
+            VALUES(2,'INSTAGRAM','account2','second',TRUE,:token)"""), {'token':main.encrypt_token('second-test-token')})
+        self.conn.execute(text('UPDATE campaign_posts SET ambassador_id=2 WHERE post_id=2'))
+        start = self.endpoint('/admin/instagram/sync-all')
+        status = self.endpoint('/admin/instagram/sync-job','GET')
+        background = BackgroundTasks()
+        job = start(background, self.admin)
+        self.assertEqual(job['total'], 2)
+        self.assertEqual(len(background.tasks), 1)
+        self.assertEqual(start(BackgroundTasks(),self.admin)['job_id'],job['job_id'])
+        self.assertEqual(self.conn.execute(text('SELECT COUNT(*) FROM instagram_manual_jobs')).scalar(),1)
+        service = main.instagram_sync
+        with patch('instagram_sync.time.sleep'), patch('instagram_sync.requests.get',side_effect=self.instagram_responses(reach=123)+self.instagram_responses(reach=456)), patch.object(service,'recalculate') as calculate:
+            service.manual_jobs.process()
+        calculate.assert_called_once_with(campaign)
+        result = status(self.admin)
+        self.assertEqual((result['status'],result['succeeded'],result['failed']),('COMPLETED',2,0))
+        rows=self.endpoint('/admin/instagram/sync-status','GET')(None,self.admin)['posts']
+        self.assertEqual({r['reach_count'] for r in rows},{123,456})
+        self.assertEqual({r['mandatory_hashtag'] for r in rows},{'#CiPDLaunch'})
+        self.assertTrue(all(r['likes_count']==10 and r['fetched_at'] for r in rows))
+
+    def test_sync_all_resumes_progress_without_repeating_finished_posts(self):
+        self.instagram_fixture(count=2)
+        self.endpoint('/admin/instagram/sync-all')(BackgroundTasks(),self.admin)
+        service=main.instagram_sync
+        with patch('manual_sync_jobs.time.monotonic',side_effect=[0,0,41]), patch('instagram_sync.time.sleep'), patch('instagram_sync.requests.get',side_effect=self.instagram_responses()):
+            service.manual_jobs.process()
+        row=self.conn.execute(text('SELECT status,processed FROM instagram_manual_jobs')).one()
+        self.assertEqual((row.status,row.processed),('RUNNING',1))
+        with patch('instagram_sync.time.sleep'), patch('instagram_sync.requests.get',side_effect=self.instagram_responses()), patch.object(service,'recalculate'):
+            service.manual_jobs.process()
+        self.assertEqual(self.conn.execute(text('SELECT processed FROM instagram_manual_jobs')).scalar(),2)
+        self.assertEqual(self.conn.execute(text('SELECT COUNT(*) FROM metric_snapshots')).scalar(),2)
+
+    def test_ambassador_batch_is_scoped_and_does_not_reuse_global_jobs(self):
+        self.instagram_fixture(count=3)
+        self.conn.execute(text("""INSERT INTO social_accounts(ambassador_id,platform,platform_user_id,profile_handle,verified,access_token)
+            VALUES(2,'INSTAGRAM','account2','second',TRUE,:token)"""), {'token':main.encrypt_token('second-test-token')})
+        self.conn.execute(text('UPDATE campaign_posts SET ambassador_id=2 WHERE post_id=3'))
+        other_campaign=self.conn.execute(text("""INSERT INTO campaigns(title,start_date,end_date,is_active)
+            VALUES('Another active campaign',CURRENT_DATE,CURRENT_DATE+INTERVAL '2 days',TRUE) RETURNING campaign_id""")).scalar()
+        self.conn.execute(text("""INSERT INTO campaign_posts(campaign_id,ambassador_id,platform,post_url,platform_post_id,published_at)
+            VALUES(:campaign,1,'INSTAGRAM','https://instagram.com/p/othercampaign','999',CURRENT_TIMESTAMP)"""), {'campaign':other_campaign})
+        global_job = self.endpoint('/admin/instagram/sync-all')(BackgroundTasks(),self.admin)
+        start = self.endpoint('/admin/ambassadors/{ambassador_id}/sync-instagram-metrics')
+        scoped = start(1,BackgroundTasks(),self.admin)
+        self.assertEqual((global_job['total'],scoped['total']),(4,3))
+        self.assertNotEqual(scoped['job_id'],global_job['job_id'])
+        self.assertEqual(start(1,BackgroundTasks(),self.admin)['job_id'],scoped['job_id'])
+        targets=self.conn.execute(text('SELECT target_post_ids FROM instagram_manual_jobs WHERE job_id=:id'), {'id':scoped['job_id']}).scalar()
+        self.assertEqual(targets,[1,2,4])
+        status=self.endpoint('/admin/instagram/sync-job','GET')
+        self.assertEqual(status(self.admin)['job_id'],global_job['job_id'])
+        self.assertEqual(status(self.admin,1)['job_id'],scoped['job_id'])
+        self.assertIsNone(status(self.admin,2))
+        self.conn.execute(text("UPDATE instagram_manual_jobs SET status='COMPLETED' WHERE job_id=:id"), {'id':global_job['job_id']})
+        with patch('instagram_sync.time.sleep'),patch('instagram_sync.requests.get',side_effect=self.instagram_responses()+self.instagram_responses()+self.instagram_responses()),patch.object(main.instagram_sync,'recalculate'):
+            main.instagram_sync.manual_jobs.process()
+        self.assertEqual(self.conn.execute(text('SELECT post_id FROM metric_snapshots ORDER BY post_id')).scalars().all(),[1,2,4])
+        self.assertEqual(status(self.admin,1)['status'],'COMPLETED')
+
+    def test_scoped_batch_rejects_unknown_ambassador(self):
+        with self.assertRaises(HTTPException) as error:
+            self.endpoint('/admin/ambassadors/{ambassador_id}/sync-instagram-metrics')(999,BackgroundTasks(),self.admin)
+        self.assertEqual(error.exception.status_code,404)
+        self.assertEqual(self.conn.execute(text('SELECT COUNT(*) FROM instagram_manual_jobs')).scalar(),0)
+
+    def test_sync_all_honors_rate_limits_and_can_run_with_schedule_disabled(self):
+        self.instagram_fixture()
+        self.endpoint('/admin/instagram/sync-all')(BackgroundTasks(),self.admin)
+        service=main.instagram_sync
+        service.pause('global',3600,'Meta rate limit')
+        with patch.dict(os.environ,{'INSTAGRAM_SYNC_ENABLED':'false'}), patch('instagram_sync.requests.get') as network:
+            service.run_tick()
+            network.assert_not_called()
+        job=self.endpoint('/admin/instagram/sync-job','GET')(self.admin)
+        self.assertEqual((job['status'],job['failed']),('PARTIAL',1))
 
     def test_read_only_connection_expiry_warnings_are_scoped_and_exclude_departed(self):
         self.instagram_fixture()
@@ -199,6 +284,62 @@ class WorkflowTests(unittest.TestCase):
         status = self.endpoint('/admin/instagram/sync-status', 'GET')(None, self.admin)
         self.assertEqual(status['posts'][0]['post_id'], 1)
         self.assertNotIn('test-secret', str(status))
+
+    def test_manual_sync_retries_failure_while_background_preserves_backoff(self):
+        self.instagram_fixture()
+        service = InstagramSync(ServiceAPI(main))
+        with patch('instagram_sync.time.sleep'), patch('instagram_sync.requests.get', side_effect=self.instagram_responses(incomplete=True)):
+            with self.assertRaises(HTTPException):
+                service.sync_post(1, force=True)
+        with patch('instagram_sync.requests.get') as network:
+            with self.assertRaises(HTTPException) as error:
+                service.sync_post(1, force=True)
+            self.assertEqual(error.exception.status_code, 409)
+            network.assert_not_called()
+        with patch('instagram_sync.time.sleep'), patch('instagram_sync.requests.get', side_effect=self.instagram_responses(reach=222)):
+            result = service.sync_post(1, force=True, manual=True)
+        self.assertTrue(result['changed'])
+        self.assertEqual(self.conn.execute(text('SELECT reach_count FROM metric_snapshots')).scalar(), 222)
+        state = self.conn.execute(text('SELECT status,next_attempt_at FROM instagram_sync_state')).one()
+        self.assertEqual(state.status, 'SUCCESS')
+        with patch('instagram_sync.requests.get') as network:
+            with self.assertRaises(HTTPException):
+                service.sync_post(1)
+            network.assert_not_called()
+
+    def test_manual_sync_does_not_overlap_an_active_request(self):
+        self.instagram_fixture()
+        self.conn.execute(text("""INSERT INTO instagram_sync_state(post_id,status,lease_until,next_attempt_at)
+            VALUES(1,'SYNCING',CURRENT_TIMESTAMP+INTERVAL '5 minutes',CURRENT_TIMESTAMP)"""))
+        with patch('instagram_sync.requests.get') as network:
+            with self.assertRaises(HTTPException) as error:
+                InstagramSync(ServiceAPI(main)).sync_post(1, force=True, manual=True)
+            self.assertEqual(error.exception.status_code, 409)
+            network.assert_not_called()
+
+    def test_manual_sync_honors_meta_cooldowns_and_local_budgets(self):
+        self.instagram_fixture()
+        service = InstagramSync(ServiceAPI(main))
+        for scope in ('global', 'account:1'):
+            service.pause(scope, 3600, 'Meta rate limit')
+            with patch('instagram_sync.requests.get') as network:
+                with self.assertRaises(HTTPException) as error:
+                    service.sync_post(1, force=True, manual=True)
+                self.assertIn('rate-limit', error.exception.detail)
+                network.assert_not_called()
+            self.conn.execute(text('DELETE FROM instagram_api_cooldowns'))
+        self.conn.execute(text('INSERT INTO instagram_api_calls(ambassador_id,called_at) VALUES(1,CURRENT_TIMESTAMP)'))
+        for budget in ('INSTAGRAM_API_APP_CALLS_PER_HOUR','INSTAGRAM_API_ACCOUNT_CALLS_PER_HOUR'):
+            with patch.dict(os.environ, {budget:'1'}), patch('instagram_sync.requests.get') as network:
+                with self.assertRaises(HTTPException) as error:
+                    service.sync_post(1, force=True, manual=True)
+                self.assertIn('safety budget', error.exception.detail)
+                network.assert_not_called()
+
+    def test_admin_sync_route_requests_immediate_manual_refresh(self):
+        with patch.object(main.instagram_sync, 'sync_post', return_value={'changed':False}) as sync:
+            main.sync_instagram_metrics(1, self.admin)
+            sync.assert_called_once_with(1, force=True, manual=True)
 
     def test_instagram_throttling_is_durable_and_shared(self):
         self.instagram_fixture()
@@ -317,9 +458,6 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(frozen['own_result']['rank'],1)
         self.assertEqual(frozen['own_result']['normalized_score'],100)
         self.assertIsNone(ranking_page(main.engine,user_id=4)['own_result'])
-        with self.assertRaises(HTTPException):
-            main.verify_campaign_post(1,main.MetricVerificationRequest(reach_count=999,likes_count=9,
-                comments_count=0,shares_count=0,saves_count=0,views_impressions=0),self.admin)
         with self.assertRaises(HTTPException):
             main.instagram_sync.sync_post(1,force=True)
         main._calculate_campaign_ratings(campaign,self.admin)

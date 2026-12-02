@@ -1,6 +1,7 @@
 "use client";
 
 import BrandLogo from "@/components/BrandLogo";
+import PasswordInput from "@/components/PasswordInput";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -23,7 +24,7 @@ function ResetPasswordForm() {
     if (password !== confirmation) return setError("Passwords do not match.");
     setLoading(true);
     try {
-      const response = await fetch("http://127.0.0.1:8000/reset-password", {
+      const response = await fetch("/api/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token, password }),
@@ -46,10 +47,10 @@ function ResetPasswordForm() {
       <p className="mt-3 text-sm leading-6 text-gray-600">The link can be used once and expires 30 minutes after it was requested.</p>
       <form onSubmit={submit} className="mt-6 space-y-5">
         <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">New password
-          <input type="password" required minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 w-full rounded-xl border border-gray-300 px-4 py-3 text-sm" />
+          <PasswordInput type="password" required minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 w-full rounded-xl border border-gray-300 px-4 py-3 text-sm" />
         </label>
         <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">Confirm password
-          <input type="password" required minLength={6} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} className="mt-2 w-full rounded-xl border border-gray-300 px-4 py-3 text-sm" />
+          <PasswordInput type="password" required minLength={6} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} className="mt-2 w-full rounded-xl border border-gray-300 px-4 py-3 text-sm" />
         </label>
         <button disabled={loading || Boolean(message)} className="w-full rounded-xl bg-[#202629] py-3 font-semibold text-white disabled:opacity-60">{loading ? "Saving..." : "Save new password"}</button>
       </form>

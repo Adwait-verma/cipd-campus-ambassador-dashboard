@@ -237,6 +237,28 @@ CREATE TABLE group_notice_dispatches (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS instagram_manual_jobs (
+    job_id BIGSERIAL PRIMARY KEY,
+    requested_by INT REFERENCES users(user_id) ON DELETE SET NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'QUEUED'
+        CHECK (status IN ('QUEUED','RUNNING','COMPLETED','PARTIAL')),
+    target_post_ids JSONB NOT NULL,
+    changed_campaign_ids JSONB NOT NULL DEFAULT '[]',
+    total INT NOT NULL,
+    processed INT NOT NULL DEFAULT 0,
+    succeeded INT NOT NULL DEFAULT 0,
+    failed INT NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at TIMESTAMPTZ
+);
+
+ALTER TABLE instagram_manual_jobs ADD COLUMN IF NOT EXISTS ambassador_id INT
+    REFERENCES ambassadors(ambassador_id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS instagram_manual_jobs_scope_idx
+    ON instagram_manual_jobs(ambassador_id,job_id DESC);
+
 INSERT INTO users (full_name, email, role) VALUES
     ('Test Ambassador One', 'amb1@test.com', 'AMBASSADOR'),
     ('Test Ambassador Two', 'amb2@test.com', 'AMBASSADOR'),

@@ -107,6 +107,7 @@ export default function AmbassadorGuidePage() {
         <p className="mt-2 text-sm leading-6 text-gray-600">
           Your submission enters scoring after Instagram returns complete metrics. Updates can be delayed by Instagram limits or connection issues. Check Performance after the next update, and contact programme support if a problem continues. Missing data is never counted as zero.
         </p>
+        <p className="mt-2 text-xs leading-5 text-gray-600">Monthly report emails are prepared after required Instagram syncs and rating updates finish. Failed syncs hold reports for a retry; closed campaign results remain fixed.</p>
       </section>
     </div>
   );

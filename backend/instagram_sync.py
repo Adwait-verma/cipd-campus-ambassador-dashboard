@@ -63,6 +63,7 @@ class SyncDeferred(Exception):
 class InstagramSync:
     def __init__(self, api):
         self.api = api
+        self.manual_jobs = None
 
     @property
     def engine(self):
@@ -137,7 +138,7 @@ class InstagramSync:
                                now() + timedelta(hours=6 if reconnect else 1), 'FAILED')
         return response
 
-    def targets(self, campaign_id=None, month=None):
+    def targets(self, campaign_id=None, month=None, ambassador_id=None):
         with self.engine.connect() as conn:
             return conn.execute(text("""SELECT cp.post_id,cp.campaign_id FROM campaign_posts cp
                 JOIN campaigns c USING(campaign_id) JOIN ambassadors a USING(ambassador_id)
@@ -147,13 +148,14 @@ class InstagramSync:
                   AND c.finalized_at IS NULL AND c.is_active
                   AND c.end_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::DATE
                   AND (:campaign IS NULL OR cp.campaign_id=CAST(:campaign AS INT))
+                  AND (:ambassador IS NULL OR cp.ambassador_id=CAST(:ambassador AS INT))
                   AND ((:campaign IS NOT NULL) OR (:month IS NOT NULL AND cp.published_at>=CAST(:month AS DATE)
                        AND cp.published_at<CAST(:month AS DATE)+INTERVAL '1 month')
                        OR (:campaign IS NULL AND :month IS NULL AND c.is_active
                            AND CURRENT_DATE BETWEEN c.start_date AND c.end_date))
-                ORDER BY cp.campaign_id,cp.post_id"""), {'campaign': campaign_id, 'month': month}).mappings().all()
+                ORDER BY cp.campaign_id,cp.post_id"""), {'campaign': campaign_id, 'month': month, 'ambassador':ambassador_id}).mappings().all()
 
-    def sync_post(self, post_id, force=False, deadline=None):
+    def sync_post(self, post_id, force=False, deadline=None, manual=False):
         timestamp = now()
         with self.engine.begin() as conn:
             post = conn.execute(text("""SELECT cp.*,a.left_at,c.end_date,c.finalized_at FROM campaign_posts cp
@@ -163,14 +165,18 @@ class InstagramSync:
                 raise HTTPException(400, 'A current ambassador Instagram submission is required.')
             if post['finalized_at'] or post['end_date'] < now().astimezone(INDIA).date():
                 raise HTTPException(409, 'Campaign has ended; its ranking and stored metrics are fixed.')
+            # Manual requests bypass only the post's ordinary retry delay.
+            # The lease and reserve_call() still enforce concurrency/API limits.
             state = conn.execute(text("""INSERT INTO instagram_sync_state(post_id,last_attempt_at,lease_until,status)
                 VALUES(:id,:now,:lease,'SYNCING') ON CONFLICT(post_id) DO UPDATE SET
                 last_attempt_at=:now,lease_until=:lease,status='SYNCING'
                 WHERE (instagram_sync_state.lease_until IS NULL OR instagram_sync_state.lease_until<:now)
-                  AND (instagram_sync_state.next_attempt_at<=:now OR (:force AND instagram_sync_state.status='SUCCESS'))
-                RETURNING failure_count"""), {'id': post_id, 'now': timestamp, 'lease': timestamp+timedelta(minutes=5), 'force': force}).first()
+                  AND (instagram_sync_state.next_attempt_at<=:now OR :manual
+                       OR (:force AND instagram_sync_state.status='SUCCESS'))
+                RETURNING failure_count"""), {'id': post_id, 'now': timestamp, 'lease': timestamp+timedelta(minutes=5), 'force': force, 'manual': manual}).first()
             if not state:
-                raise HTTPException(409, 'Sync is already running or a retry cooldown is active.')
+                raise HTTPException(409, 'A sync is already running for this post.' if manual else
+                                    'Sync is already running or a retry cooldown is active.')
         try:
             if not self.api.TOKEN_ENCRYPTION_KEY:
                 raise SyncDeferred('Instagram token encryption is not configured on this server.', timestamp+timedelta(hours=6), 'FAILED')
@@ -265,6 +271,8 @@ class InstagramSync:
 
     def run_tick(self):
         self.finalize_due()
+        if self.manual_jobs:
+            self.manual_jobs.process()
         if os.getenv('INSTAGRAM_SYNC_ENABLED','true').lower() != 'true':
             return
         with self.engine.connect() as lock:
@@ -361,6 +369,8 @@ class InstagramSync:
 
 def install_sync(api):
     service = InstagramSync(api)
+    from manual_sync_jobs import ManualSyncJobs
+    service.manual_jobs = ManualSyncJobs(api, service)
 
     @api.app.get('/admin/instagram/sync-status')
     def sync_status(ambassador_id: int | None = None, user=Depends(api.require_admin)):
@@ -369,10 +379,15 @@ def install_sync(api):
                 (a.left_at IS NULL AND a.status='ACTIVE' AND c.is_active AND CURRENT_DATE BETWEEN c.start_date AND c.end_date
                  AND EXISTS(SELECT 1 FROM social_accounts s WHERE s.ambassador_id=a.ambassador_id
                             AND s.platform='INSTAGRAM' AND s.verified AND s.access_token IS NOT NULL)) AS eligible,
-                st.last_attempt_at,st.last_success_at,st.next_attempt_at,st.status,st.last_error
+                st.last_attempt_at,st.last_success_at,st.next_attempt_at,st.status,st.last_error,
+                c.title AS campaign_title,c.mandatory_hashtag,
+                ms.reach_count,ms.likes_count,ms.comments_count,ms.shares_count,ms.saves_count,ms.fetched_at
                 FROM campaign_posts cp JOIN (SELECT a.*,u.full_name FROM ambassadors a JOIN users u USING(user_id)) a USING(ambassador_id)
                 JOIN campaigns c USING(campaign_id)
-                LEFT JOIN instagram_sync_state st USING(post_id) WHERE cp.platform='INSTAGRAM'
+                LEFT JOIN instagram_sync_state st USING(post_id)
+                LEFT JOIN LATERAL (SELECT * FROM metric_snapshots WHERE post_id=cp.post_id
+                    ORDER BY fetched_at DESC,snapshot_id DESC LIMIT 1) ms ON TRUE
+                WHERE cp.platform='INSTAGRAM'
                 AND (:id IS NULL OR cp.ambassador_id=CAST(:id AS INT)) ORDER BY cp.post_id DESC LIMIT 200"""), {'id':ambassador_id}).mappings().all()
             cooldowns = conn.execute(text('SELECT * FROM instagram_api_cooldowns WHERE paused_until>CURRENT_TIMESTAMP')).mappings().all()
             reports = conn.execute(text('SELECT * FROM monthly_sync_runs ORDER BY report_month DESC LIMIT 3')).mappings().all()

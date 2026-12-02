@@ -73,14 +73,6 @@ type AmbassadorDetailResponse = {
   submissions: Submission[];
 };
 
-type MetricForm = {
-  reach_count: string;
-  likes_count: string;
-  comments_count: string;
-  shares_count: string;
-  saves_count: string;
-  views_impressions: string;
-};
 
 function Stars({ count }: { count: number | null }) {
   if (!count) {
@@ -107,19 +99,6 @@ export default function AmbassadorDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [selectedPostId, setSelectedPostId] =
-    useState<number | null>(null);
-
-  const [metricForm, setMetricForm] = useState<MetricForm>({
-    reach_count: "0",
-    likes_count: "0",
-    comments_count: "0",
-    shares_count: "0",
-    saves_count: "0",
-    views_impressions: "0",
-  });
-
-  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [syncingPostId, setSyncingPostId] = useState<number | null>(null);
 
@@ -138,6 +117,7 @@ export default function AmbassadorDetailPage() {
       }
 
       setData(result);
+      setError("");
     } catch {
       setError(
         "Could not connect to the backend. Make sure FastAPI is running."
@@ -170,58 +150,6 @@ export default function AmbassadorDetailPage() {
     }
   }, [loadAmbassador]);
 
-  function openMetricForm(post: Submission) {
-    setSelectedPostId(post.post_id);
-
-    setMetricForm({
-      reach_count: String(post.reach_count ?? 0),
-      likes_count: String(post.likes_count ?? 0),
-      comments_count: String(post.comments_count ?? 0),
-      shares_count: String(post.shares_count ?? 0),
-      saves_count: String(post.saves_count ?? 0),
-      views_impressions: String(post.views_impressions ?? 0),
-    });
-
-    setMessage("");
-  }
-
-  async function verifyAndSaveMetrics(postId: number) {
-    try {
-      setSaving(true);
-      setMessage("");
-const response = await authFetch(
-  `http://127.0.0.1:8000/admin/campaign-posts/${postId}/verify`,
-  {
-    method: "POST",
-    body: JSON.stringify({
-      reach_count: Number(metricForm.reach_count),
-      likes_count: Number(metricForm.likes_count),
-      comments_count: Number(metricForm.comments_count),
-      shares_count: Number(metricForm.shares_count),
-      saves_count: Number(metricForm.saves_count),
-      views_impressions: Number(metricForm.views_impressions),
-    }),
-  }
-);
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        setMessage(result.detail || "Failed to save metrics.");
-        return;
-      }
-
-      setMessage("Post verified and metrics saved. Open this campaign under Campaigns and click Recalculate Ratings to update performance and the leaderboard.");
-      setSelectedPostId(null);
-
-      await loadAmbassador();
-    } catch {
-      setMessage("Could not connect to the backend.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
   async function syncInstagramMetrics(postId: number) {
     try {
       setSyncingPostId(postId);
@@ -242,7 +170,6 @@ const response = await authFetch(
       setMessage(
         "Metrics refreshed from Instagram. Changed metrics automatically update campaign ratings and the leaderboard."
       );
-      setSelectedPostId(null);
 
       await loadAmbassador();
     } catch {
@@ -311,7 +238,7 @@ const response = await authFetch(
   return (
     <div className="mx-auto max-w-[1500px]">
       <MembershipControls ambassadorId={ambassadorId} />
-      <InstagramSyncMonitor ambassadorId={ambassadorId} />
+      <InstagramSyncMonitor ambassadorId={ambassadorId} onMetricsUpdated={loadAmbassador} />
       {/* Back */}
       <div className="mb-6">
         <Link
@@ -393,7 +320,7 @@ const response = await authFetch(
         </p>
       </section>
 
-      {message && selectedPostId === null && (
+      {message && (
         <section className="mb-6 rounded-xl border border-gray-200 bg-white p-4">
           <p className="text-sm font-medium text-[#202629]">{message}</p>
         </section>
@@ -589,7 +516,7 @@ const response = await authFetch(
           </h2>
 
           <p className="mt-1 text-sm text-gray-600">
-            Instagram metrics update automatically. Manual verification is available for independently checked data.
+            Metrics are fetched from Instagram. Use Sync now to refresh this post.
           </p>
         </div>
 
@@ -678,90 +605,10 @@ const response = await authFetch(
                     </button>
                   )}
 
-                  <button
-                    onClick={() => openMetricForm(post)}
-                    className="rounded-xl bg-[#202629] px-5 py-3 text-sm font-semibold text-white"
-                  >
-                    {post.is_verified
-                      ? "Update Metrics"
-                      : "Verify & Add Metrics"}
-                  </button>
+
                 </div>
 
-                {selectedPostId === post.post_id && (
-                  <div className="mt-5 rounded-xl border border-[#E5DFF6] bg-[#F8F6FC] p-5">
-                    <h4 className="font-bold text-[#202629]">
-                      Metric verification
-                    </h4>
 
-                    <p className="mt-1 text-sm text-gray-500">
-                      Enter the latest verified cumulative metrics for this post.
-                    </p>
-
-                    <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                      {[
-                        ["Reach", "reach_count"],
-                        ["Likes", "likes_count"],
-                        ["Comments", "comments_count"],
-                        ["Shares", "shares_count"],
-                        ["Saves", "saves_count"],
-                        ["Views / Impressions", "views_impressions"],
-                      ].map(([label, key]) => (
-                        <div key={key}>
-                          <label className="text-xs font-semibold uppercase tracking-wider text-gray-600">
-                            {label}
-                          </label>
-
-                          <input
-                            type="number"
-                            min="0"
-                            value={
-                              metricForm[
-                                key as keyof MetricForm
-                              ]
-                            }
-                            onChange={(e) =>
-                              setMetricForm((current) => ({
-                                ...current,
-                                [key]: e.target.value,
-                              }))
-                            }
-                            className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none focus:border-[#9383D8]"
-                          />
-                        </div>
-                      ))}
-                    </div>
-
-                    {message && (
-                      <p className="mt-4 text-sm font-medium text-[#238C89]">
-                        {message}
-                      </p>
-                    )}
-
-                    <div className="mt-5 flex gap-3">
-                      <button
-                        onClick={() =>
-                          verifyAndSaveMetrics(post.post_id)
-                        }
-                        disabled={saving}
-                        className="rounded-xl bg-[#9383D8] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
-                      >
-                        {saving
-                          ? "Saving..."
-                          : "Verify & Save Metrics"}
-                      </button>
-
-                      <button
-                        onClick={() =>
-                          setSelectedPostId(null)
-                        }
-                        className="rounded-xl border border-gray-200 bg-white px-5 py-3 text-sm font-semibold text-gray-600"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
             ))}
           </div>
@@ -774,7 +621,7 @@ const response = await authFetch(
         </p>
 
         <p className="mt-2 max-w-4xl text-sm leading-6 text-gray-500">
-          Each verification saves a new metric snapshot. Dashboard calculations
+          Successful Instagram updates save metric snapshots. Dashboard calculations
           use the latest snapshot for each post, so previous snapshots remain in
           PostgreSQL without being double-counted.
         </p>

@@ -1,6 +1,7 @@
 "use client";
 
 import { authFetch } from "@/lib/api";
+import SyncPolicy from "@/components/SyncPolicy";
 import { submissionProgress } from "@/lib/submission-progress";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -60,9 +61,9 @@ export default function CampaignDetailPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  const loadPage = useCallback(async (userId: number) => {
+  const loadPage = useCallback(async (userId: number, quiet = false) => {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setError("");
 
       const campaignResponse = await authFetch(
@@ -94,7 +95,7 @@ export default function CampaignDetailPage() {
         "Could not connect to the backend. Make sure FastAPI is running."
       );
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, [campaignId]);
 
@@ -121,6 +122,20 @@ export default function CampaignDetailPage() {
       window.location.replace("/login");
     }
   }, [loadPage]);
+
+  useEffect(() => {
+    if (!user) return;
+    let running = false;
+    const refresh = async () => {
+      if (running || document.hidden) return;
+      running = true;
+      try { await loadPage(user.user_id, true); }
+      finally { running = false; }
+    };
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
+    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [user, loadPage]);
 
   async function handleSubmit() {
     if (!user || !postUrl.trim()) {
@@ -403,9 +418,7 @@ export default function CampaignDetailPage() {
               </div>
             )}
 
-            <button type="button" onClick={() => user && loadPage(user.user_id)} className="mt-4 text-sm font-semibold text-[#238C89] underline">
-              Refresh progress
-            </button>
+            <SyncPolicy compact />
 
             {!submission ? (
               <div className="mt-5">
@@ -468,7 +481,7 @@ export default function CampaignDetailPage() {
                 {!submission.fetched_at && (
                   <div className="mt-4 rounded-xl bg-[#FFF8E8] p-4">
                     <p className="text-sm text-[#9A6A00]">
-                      An administrator has not saved metrics for this post yet.
+                      Waiting for the first successful Instagram sync. Metrics will appear after Instagram returns complete data.
                     </p>
                   </div>
                 )}
@@ -482,8 +495,8 @@ export default function CampaignDetailPage() {
             </p>
 
             <p className="mt-2 text-sm leading-6 text-gray-500">
-              Connecting a social account is a manual prototype step, not real
-              OAuth ownership verification. An ACTIVE ambassador’s post enters
+              Connect your Instagram Business or Creator account and approve
+              access to your profile, media and insights. An ACTIVE ambassador’s post enters
               scoring after Instagram returns complete metrics. Ratings update
               automatically and become fixed after the campaign closes.
             </p>
