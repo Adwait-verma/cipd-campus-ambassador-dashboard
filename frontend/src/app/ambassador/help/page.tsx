@@ -63,7 +63,7 @@ export default function AmbassadorHelpPage() {
       <p className="text-sm font-semibold uppercase tracking-wider text-[#238C89]">Support</p>
       <h1 className="mt-2 text-3xl font-bold text-[#202629]">Help &amp; programme contact</h1>
       <p className="mt-3 max-w-2xl text-sm leading-6 text-gray-600">
-        Contact the CiPD programme team if you need help with a campaign, submission, Instagram connection, or your profile. These are the public contact details provided by the administrator.
+        Contact the programme team if you need help with a campaign, submission, Instagram connection, or your profile. These are the public contact details provided by the administrator.
       </p>
 
       <section className="mt-8 rounded-2xl border border-gray-200 bg-white p-7 shadow-sm">

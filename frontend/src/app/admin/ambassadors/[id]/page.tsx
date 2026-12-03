@@ -14,6 +14,7 @@ type Ambassador = {
   full_name: string;
   email: string;
   phone_number: string | null;
+  declared_instagram_handle: string | null;
   college_name: string;
   graduation_year: number;
   status: AmbassadorStatus;
@@ -393,6 +394,7 @@ export default function AmbassadorDetailPage() {
               ["Full name", ambassador.full_name],
               ["Email", ambassador.email],
               ["Mobile", ambassador.phone_number || "Not provided"],
+              ["Instagram username (provided)", ambassador.declared_instagram_handle ? `@${ambassador.declared_instagram_handle}` : "Not provided"],
               ["College", ambassador.college_name],
               [
                 "Graduation year",

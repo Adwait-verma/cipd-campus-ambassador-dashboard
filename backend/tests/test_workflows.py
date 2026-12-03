@@ -80,6 +80,54 @@ class WorkflowTests(unittest.TestCase):
     def endpoint(self, path, method='POST'):
         return next(r.endpoint for r in main.app.routes if getattr(r, 'path', '') == path and method in r.methods)
 
+    def test_registration_handle_is_exported_without_verifying_instagram(self):
+        import csv
+        import io
+        data = main.RegisterRequest(full_name='New Ambassador', email='new-ambassador@example.org',
+            phone_number='9876543210', college_name='Test College', graduation_year=2028,
+            password='test-portal-password', instagram_handle=' @Campus.Test_01 ')
+        with patch.dict(os.environ, {'EMAIL_DELIVERY_ENABLED':'false'}):
+            result = main.register_ambassador(data, BackgroundTasks())
+        row = self.conn.execute(text('SELECT * FROM ambassadors WHERE ambassador_id=:id'),
+                                {'id':result['ambassador_id']}).mappings().one()
+        self.assertEqual(row['declared_instagram_handle'], 'campus.test_01')
+        self.assertEqual(row['status'], 'PENDING')
+        self.assertEqual(self.conn.execute(text('SELECT COUNT(*) FROM social_accounts WHERE ambassador_id=:id'),
+                         {'id':row['ambassador_id']}).scalar(), 0)
+        response = main.export_admin_ambassadors_csv(self.admin)
+        rows = list(csv.DictReader(io.StringIO(response.body.decode('utf-8-sig'))))
+        exported = next(r for r in rows if r['Email']=='new-ambassador@example.org')
+        self.assertEqual(exported['Instagram Handle (Provided)'], 'campus.test_01')
+        self.assertEqual(exported['Connected Instagram Accounts'], '')
+        profile = main.get_ambassador_profile(result['user_id'], {'user_id':result['user_id'],'role':'AMBASSADOR'})
+        self.assertEqual(profile['profile']['declared_instagram_handle'], 'campus.test_01')
+
+    def test_registration_rejects_a_profile_url_as_username_before_creating_user(self):
+        data = main.RegisterRequest(full_name='Invalid', email='invalid-handle@example.org',
+            phone_number='9876543210', college_name='Test College', graduation_year=2028,
+            password='test-portal-password', instagram_handle='https://instagram.com/test')
+        with self.assertRaises(HTTPException) as error:
+            main.register_ambassador(data, BackgroundTasks())
+        self.assertEqual(error.exception.status_code, 400)
+        self.assertEqual(self.conn.execute(text("SELECT COUNT(*) FROM users WHERE email='invalid-handle@example.org'")).scalar(),0)
+
+    def test_programme_setup_preserves_admin_identity_and_does_not_change_ambassadors(self):
+        from deployment_finalize import configure, ADMIN_EMAIL, HELP_PHONE
+        invite = "https://chat.whatsapp.com/TestInvite"
+        self.conn.execute(text("""INSERT INTO portal_settings(settings_id, whatsapp_group_invite_url)
+            VALUES(1, :invite) ON CONFLICT(settings_id) DO UPDATE SET
+            whatsapp_group_invite_url=EXCLUDED.whatsapp_group_invite_url"""), {'invite': invite})
+        previous = self.conn.execute(text('SELECT email FROM users WHERE user_id=3')).scalar()
+        configure(self.conn, previous, 'generated-test-password-only')
+        admin = self.conn.execute(text('SELECT * FROM users WHERE user_id=3')).mappings().one()
+        self.assertEqual(admin['email'],ADMIN_EMAIL)
+        self.assertEqual(admin['full_name'],'CiPD ADMIN')
+        self.assertTrue(main.password_hash.verify('generated-test-password-only',admin['password_hash']))
+        settings = self.conn.execute(text('SELECT * FROM portal_settings WHERE settings_id=1')).mappings().one()
+        self.assertEqual(settings['support_phone_number'],HELP_PHONE)
+        self.assertEqual(settings['whatsapp_group_invite_url'],invite)
+        self.assertEqual(self.conn.execute(text('SELECT email FROM users WHERE user_id=4')).scalar(),'current@example.org')
+
     def instagram_fixture(self, count=1, month=None):
         key = patch.object(main, 'TOKEN_ENCRYPTION_KEY', Fernet.generate_key().decode())
         key.start(); self.patches.append(key)

@@ -2,6 +2,10 @@
 
 ## Docker deployment
 
+Start with the [manual Instagram pilot and launch handoff](deploy/LAUNCH_HANDOFF.md).
+It lists the team inputs, Meta steps, policy pages, mail setup and remaining work
+to host the portal at `cipd.iiitd.ac.in/ambassador`.
+
 See [the deployment handover](deploy/README.md) for the isolated Docker Compose
 setup, SSH-tunnel preview, production configuration, existing Caddy integration,
 acceptance checks, backups and rollback. This is separate from the live website's

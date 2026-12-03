@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Reset password | CiPD",
+  title: "Reset password | Campus Ambassador Programme",
   referrer: "no-referrer",
 };
 

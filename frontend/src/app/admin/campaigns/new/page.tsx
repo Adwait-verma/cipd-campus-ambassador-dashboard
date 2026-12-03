@@ -219,7 +219,7 @@ export default function CreateCampaignPage() {
               onChange={(e) =>
                 updateField("hashtag", e.target.value)
               }
-              placeholder="#CiPDResearch"
+              placeholder="#CampusResearch"
               className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-[#9383D8]"
             />
           </div>
@@ -243,7 +243,7 @@ export default function CreateCampaignPage() {
 
           <div className="md:col-span-2">
             <label className="text-xs font-semibold uppercase tracking-wider text-gray-600">
-              Official CiPD content URL
+              Official campaign content URL
             </label>
 
             <input

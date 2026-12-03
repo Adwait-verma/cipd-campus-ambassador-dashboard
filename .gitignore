@@ -11,3 +11,4 @@ frontend/.env*.local
 deploy/.env
 deploy/backups/
 .deploy-artifacts/
+.deploy-update-backups/

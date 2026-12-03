@@ -12,6 +12,7 @@ type Ambassador = {
   full_name: string;
   email: string;
   phone_number: string | null;
+  declared_instagram_handle: string | null;
   college_name: string;
   graduation_year: number;
   status: AmbassadorStatus;
@@ -92,7 +93,8 @@ export default function AdminAmbassadorsPage() {
         ambassador.full_name.toLowerCase().includes(searchValue) ||
         ambassador.college_name.toLowerCase().includes(searchValue) ||
         ambassador.email.toLowerCase().includes(searchValue) ||
-        (ambassador.phone_number || "").includes(searchValue);
+        (ambassador.phone_number || "").includes(searchValue) ||
+        (ambassador.declared_instagram_handle || "").toLowerCase().includes(searchValue);
 
       const matchesStatus =
         statusFilter === "ALL" ||
@@ -405,9 +407,10 @@ export default function AdminAmbassadorsPage() {
 
                   <td className="px-6 py-5">
                     <div className="flex items-center justify-end gap-3">
+                      {ambassador.declared_instagram_handle && <p className="mt-1 text-xs text-gray-500">Instagram: @{ambassador.declared_instagram_handle} · provided</p>}
                       {ambassador.phone_number && (
                         <a
-                          href={`https://wa.me/${ambassador.phone_number.replace(/\D/g, "")}?text=${encodeURIComponent(`Hello ${ambassador.full_name}, this is the CiPD Campus Ambassador Programme.`)}`}
+                          href={`https://wa.me/${ambassador.phone_number.replace(/\D/g, "")}?text=${encodeURIComponent(`Hello ${ambassador.full_name}, this is the Campus Ambassador Programme.`)}`}
                           target="_blank"
                           rel="noreferrer"
                           className="whitespace-nowrap text-sm font-semibold text-[#238C89]"

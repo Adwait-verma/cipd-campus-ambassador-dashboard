@@ -31,7 +31,7 @@ const steps = [
   },
   {
     title: "Metrics update automatically",
-    body: "CiPD fetches permitted metrics from your submitted Instagram post on the schedule shown above. If your connection expires, reconnect Instagram; your last successful metrics are kept.",
+    body: "The programme fetches permitted metrics from your submitted Instagram post on the schedule shown above. If your connection expires, reconnect Instagram; your last successful metrics are kept.",
   },
   {
     title: "Follow your ranking",
@@ -62,7 +62,7 @@ export default function AmbassadorGuidePage() {
           From registration to ranking
         </h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-gray-600">
-          Follow these steps for every CiPD Instagram campaign. Submit your post once; metrics and ratings update automatically.
+          Follow these steps for every Instagram campaign. Submit your post once; metrics and ratings update automatically.
         </p>
       </section>
 

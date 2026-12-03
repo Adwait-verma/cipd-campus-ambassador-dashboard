@@ -456,6 +456,7 @@ class RegisterRequest(BaseModel):
     graduation_year: int
     password: str
     phone_number: str
+    instagram_handle: str
 
 
 class LoginRequest(BaseModel):
@@ -784,6 +785,10 @@ def register_ambassador(data: RegisterRequest, background_tasks: BackgroundTasks
         if not data.college_name.strip():
             raise HTTPException(status_code=400, detail="College name is required.")
 
+        instagram_handle = data.instagram_handle.strip().removeprefix("@").lower()
+        if not re.fullmatch(r"[a-z0-9._]{1,30}", instagram_handle):
+            raise HTTPException(status_code=400, detail="Enter your Instagram username (up to 30 letters, numbers, periods or underscores), not a profile URL.")
+
         hashed_password = password_hash.hash(data.password)
         phone_number = normalize_phone_number(data.phone_number)
         if not phone_number:
@@ -831,12 +836,14 @@ def register_ambassador(data: RegisterRequest, background_tasks: BackgroundTasks
                         user_id,
                         college_name,
                         graduation_year,
+                        declared_instagram_handle,
                         status
                     )
                     VALUES (
                         :user_id,
                         :college_name,
                         :graduation_year,
+                        :instagram_handle,
                         'PENDING'
                     )
                     RETURNING ambassador_id
@@ -846,6 +853,7 @@ def register_ambassador(data: RegisterRequest, background_tasks: BackgroundTasks
                     "user_id": user_id,
                     "college_name": data.college_name.strip(),
                     "graduation_year": data.graduation_year,
+                    "instagram_handle": instagram_handle,
                 },
             )
             ambassador_id = ambassador_result.scalar_one()
@@ -1218,6 +1226,7 @@ def update_ambassador_profile(
                         u.phone_number,
                         a.college_name,
                         a.graduation_year,
+                        a.declared_instagram_handle,
                         a.status
                     FROM users u
                     JOIN ambassadors a
@@ -1263,6 +1272,7 @@ def get_ambassador_profile(
                         a.ambassador_id,
                         a.college_name,
                         a.graduation_year,
+                        a.declared_instagram_handle,
                         a.status
                     FROM users u
                     JOIN ambassadors a
@@ -2501,6 +2511,7 @@ def export_admin_ambassadors_csv(
             )
             SELECT u.full_name, u.email, u.phone_number,
                 a.college_name, a.graduation_year, a.status,
+                a.declared_instagram_handle,
                 COALESCE(s.social_accounts, '') AS social_accounts,
                 u.created_at
             FROM ambassadors a
@@ -2513,7 +2524,7 @@ def export_admin_ambassadors_csv(
     writer = csv.writer(output)
     writer.writerow([
         "Full Name", "Email", "Mobile Number", "College / University",
-        "Graduation Year", "Status", "Social Accounts", "Registered At",
+        "Graduation Year", "Status", "Instagram Handle (Provided)", "Connected Instagram Accounts", "Registered At",
     ])
     for row in rows:
         item = row._mapping
@@ -2521,6 +2532,7 @@ def export_admin_ambassadors_csv(
             csv_safe(item["full_name"]), csv_safe(item["email"]),
             csv_safe(item["phone_number"]), csv_safe(item["college_name"]),
             item["graduation_year"], item["status"],
+            csv_safe(item["declared_instagram_handle"]),
             csv_safe(item["social_accounts"]), item["created_at"].isoformat(),
         ])
     with engine.begin() as conn:
@@ -2610,6 +2622,7 @@ def get_admin_ambassadors(
                         u.phone_number,
                         a.college_name,
                         a.graduation_year,
+                        a.declared_instagram_handle,
                         a.status,
 
                         COALESCE(
@@ -2677,6 +2690,7 @@ def get_admin_ambassador_detail(
                         u.phone_number,
                         a.college_name,
                         a.graduation_year,
+                        a.declared_instagram_handle,
                         a.status
                     FROM ambassadors a
                     JOIN users u

@@ -37,7 +37,7 @@ export default function AdminNavbar() {
     <header className="flex h-20 items-center justify-between border-b border-gray-200 bg-white px-8">
       <div>
         <p className="text-sm font-medium text-gray-400">
-          CiPD Campus Ambassador Administration
+          Campus Ambassador Administration
         </p>
       </div>
 
