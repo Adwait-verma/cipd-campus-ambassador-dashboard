@@ -17,6 +17,7 @@ CREATE TABLE ambassadors (
     user_id INT REFERENCES users(user_id) ON DELETE CASCADE,
     college_name VARCHAR(150) NOT NULL,
     graduation_year INT NOT NULL,
+    declared_instagram_handle VARCHAR(30),
     status VARCHAR(20) DEFAULT 'ACTIVE',
     left_at TIMESTAMPTZ
 );

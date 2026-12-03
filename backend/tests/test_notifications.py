@@ -60,6 +60,21 @@ class Connection:
 
 
 class NotificationTests(unittest.TestCase):
+    def test_approved_sender_blocks_other_mailboxes_before_any_smtp_or_queue_access(self):
+        with patch.dict(os.environ, {'EMAIL_DELIVERY_ENABLED':'true', 'SMTP_HOST':'smtp.gmail.com',
+            'SMTP_FROM':'old-sender@gmail.com', 'SMTP_REQUIRED_FROM':'ipd.cp@iiitd.ac.in',
+            'SMTP_USERNAME':'ipd.cp@iiitd.ac.in', 'SMTP_PASSWORD':'test-only'}):
+            engine = MagicMock()
+            with patch('notifications.smtplib.SMTP') as smtp:
+                self.assertFalse(email_ready())
+                self.assertFalse(deliver_pending(engine)['configured'])
+                smtp.assert_not_called()
+                engine.begin.assert_not_called()
+        with patch.dict(os.environ, {'EMAIL_DELIVERY_ENABLED':'true', 'SMTP_HOST':'smtp.gmail.com',
+            'SMTP_FROM':'ipd.cp@iiitd.ac.in', 'SMTP_REQUIRED_FROM':'ipd.cp@iiitd.ac.in',
+            'SMTP_USERNAME':'ipd.cp@iiitd.ac.in', 'SMTP_PASSWORD':'test-only'}):
+            self.assertTrue(email_ready())
+
     def test_welcome_without_invite(self):
         conn = Connection()
         self.assertTrue(queue_welcome_email(conn, 1, "Test Ambassador", None))

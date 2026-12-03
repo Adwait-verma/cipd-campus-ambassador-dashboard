@@ -284,7 +284,7 @@ export default function CampaignDetailPage() {
 
             <div className="mt-6 rounded-xl border border-gray-200 p-5">
               <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">
-                Official CiPD content
+                Official campaign content
               </p>
 
               <p className="mt-3 text-sm text-gray-500">
@@ -428,7 +428,7 @@ export default function CampaignDetailPage() {
 
                 <p className="mt-2 text-sm leading-6 text-gray-500">
                   Your submitted campaign post will appear here once it is
-                  saved in the CiPD database.
+                  saved in the programme database.
                 </p>
               </div>
             ) : (

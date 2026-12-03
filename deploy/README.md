@@ -13,26 +13,53 @@ server (as confirmed by supplied output). Public Caddy routing is not configured
 individual Instagram connection and metric fetching were confirmed in supplied
 screenshots. Subsequent user acceptance confirmed manual batch sync, welcome
 emails and campaign announcement delivery; test messages arrived in Spam.
-The user also confirmed enabling hourly sync. Public-domain routing, Meta
-Advanced Access and a real scheduled monthly report still require acceptance.
+The user also confirmed enabling hourly sync. The new portal path and a
+real scheduled monthly report still require acceptance. Meta Advanced Access
+is a separate track for onboarding beyond the eligible tester pilot.
 The latest ambassador guidance/WhatsApp UI update has passed local checks;
 its separate server update must be applied before those UI changes appear there.
 
-Prefer a dedicated approved HTTPS hostname. Hosting below a path of the existing
-website requires additional base-path work and is not configured by this package.
-The CMS only needs a programme page/navigation link to that hostname.
-
-The verified public main-site address is https://cipd.iiitd.ac.in/.
-Suggested portal hostname: `ambassadors.cipd.iiitd.ac.in` (proposal only; not
-approved, created or verified). College IT must confirm DNS/gateway and TLS for
-the exact hostname; an existing certificate may not cover this extra subdomain.
+The launch target is `https://cipd.iiitd.ac.in/ambassador`, on the existing
+HTTPS hostname. Follow the [launch handoff](LAUNCH_HANDOFF.md) for the
+required application changes, tester workflow and pilot checklist. This
+checkout still targets a root deployment, so test the prefixed build before
+connecting it to the public site.
 
 ## Architecture
 
+### Programme finalisation settings
+
+The approved help/admin email is `cipd@iiitd.ac.in`, support phone is
+`+919217723387`, and administrator display name is `CiPD ADMIN`.
+The only approved outbound sender is `ipd.cp@iiitd.ac.in` (Google Workspace).
+Run `python3 deploy/configure_sender.py` to prepare that sender and pause mail;
+it preserves Instagram keys/settings, privately backs up the environment, and
+removes the old sender's password. Add the Workspace app password with
+`python3 deploy/configure_sender.py --set-password`; no password is echoed.
+Recreate the backend, run `python check_email.py` inside it and then the
+`--send-self` inbox test before enabling delivery. `SMTP_REQUIRED_FROM` blocks
+any mismatched sender. Preserve the automatic email cutoff when enabling mail.
+
+After upgrading the database/images, run `deployment_finalize.py` interactively
+inside the backend with `--current-admin-email` set to the existing administrator
+login. It keeps the existing user ID/history and changes the login, name and
+support contact details. Save the private WhatsApp invite through Admin Settings.
+A strong random portal password
+is generated and shown only in that terminal. This password is separate from
+the Google mailbox password/app password. Save it privately before closing.
+Do not rerun this rotation casually: each successful run generates a new password.
+
+Registration requires a supplied Instagram username, normalized without `@`.
+It is stored separately from OAuth-verified account data and appears explicitly
+as supplied in profiles and CSV exports. Existing members remain valid with an
+empty supplied username; their connected verified accounts are unchanged.
+
 Browser -> existing Caddy -> ambassador frontend:3000 -> /api/* -> backend:8000
 -> separate PostgreSQL database. Next.js removes /api before forwarding to FastAPI.
-The OAuth callback uses /api/ambassador/social-accounts/instagram/callback on the
-public portal. The underlying Instagram routes and token exchange are preserved.
+The preview OAuth callback uses /api/ambassador/social-accounts/instagram/callback.
+For production, verify the callback under the portal prefix and use its full URL
+in both Meta and INSTAGRAM_REDIRECT_URI. The underlying Instagram routes and token
+exchange are preserved.
 Authorization now requests both instagram_business_basic and
 instagram_business_manage_insights (user-approved update on 2026-12-02).
 Existing connections must reconnect to grant the insights permission.
@@ -173,15 +200,13 @@ docker compose --env-file deploy/.env -f compose.ambassador.yml exec backend pyt
 SMTP outbound connectivity and credentials must work from this server; a successful
 laptop test is insufficient. For Gmail use port 587 STARTTLS and an app password.
 
-## 3. Public hostname and Instagram
+## 3. Existing website routing and Instagram
 
-Obtain the approved hostname, DNS/gateway routing and certificate arrangement from
-college IT. The private IPv4 alone does not establish public reachability.
-Set PUBLIC_FRONTEND_URL and FRONTEND_URL to that HTTPS origin and set
-INSTAGRAM_REDIRECT_URI to the EXACT public callback shown in Architecture.
-The app owner must register the identical callback in Meta. Keep the original
-Instagram implementation and permissions; app mode/test-user access/review remain
-the app owner's responsibility. Never put the app secret in frontend variables.
+Use the current site's HTTPS and route the portal under `/ambassador` once the
+prefixed app build is ready. Set PUBLIC_FRONTEND_URL and FRONTEND_URL to the
+mounted portal URL. Set INSTAGRAM_REDIRECT_URI to the verified prefixed
+callback and register the identical URL in Meta. See the
+[launch handoff](LAUNCH_HANDOFF.md) for the expected path and tester steps.
 
 Before editing routing, record the existing main-site HTTPS response and check its
 home page/CMS. Back up the current Caddyfile while preserving permissions. Have
@@ -195,9 +220,11 @@ docker compose --env-file deploy/.env -f compose.ambassador.yml -f compose.ambas
 docker compose --env-file deploy/.env -f compose.ambassador.yml -f compose.ambassador.edge.yml up -d --wait
 ```
 
-Append the separate site block from Caddyfile.example with the approved hostname
-to a reviewed COPY of the full existing Caddyfile. Custom college gateway/TLS
-settings may require adjusting the sample. Validate the complete candidate with
+Add a path-scoped route to a reviewed copy of the existing Caddyfile. The
+standalone hostname in Caddyfile.example illustrates a different layout.
+Match both /ambassador and /ambassador/* and route them to the ambassador
+frontend while preserving the prefix for a Next.js basePath deployment.
+Validate the complete candidate with
 the same Caddy image, modules, mounts and required environment as the live service
 before installation. File locations/mounts must be confirmed before giving an
 exact candidate-install command. After the reviewed file is installed, validate
@@ -223,7 +250,8 @@ docker compose --env-file deploy/.env -f compose.ambassador.yml -f compose.ambas
 ## 4. Acceptance before launch
 
 - Main website home, its existing backend and CMS still behave as before.
-- Portal HTTPS certificate and /login and /api/health work from outside college.
+- The portal HTTPS certificate, /ambassador/login and /ambassador/api/health
+  work from outside college.
 - Registration/login work, and admin/ambassador access remains separated.
 - Meta tester completes Instagram connect, returns to the portal, and syncs a
   genuine eligible post; missing metrics preserve the last successful values.

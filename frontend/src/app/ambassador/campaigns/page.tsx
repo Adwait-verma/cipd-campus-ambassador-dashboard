@@ -110,11 +110,11 @@ export default function CampaignsPage() {
         </p>
 
         <h1 className="text-3xl font-bold tracking-tight text-[#202629]">
-          Your CiPD campaigns
+          Your programme campaigns
         </h1>
 
         <p className="mt-2 max-w-2xl text-sm leading-6 text-gray-500">
-          View current, upcoming and completed CiPD campaigns directly from
+          View current, upcoming and completed programme campaigns directly from
           the campaign database.
         </p>
       </section>

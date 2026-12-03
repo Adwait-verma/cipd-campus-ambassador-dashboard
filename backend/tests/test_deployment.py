@@ -8,6 +8,34 @@ from sqlalchemy import create_engine, text
 from deployment_init import initialize
 
 
+class SenderConfigurationTests(unittest.TestCase):
+    def test_sender_switch_pauses_mail_preserves_other_keys_and_removes_old_password(self):
+        import importlib.util
+        from pathlib import Path
+        import tempfile
+        spec = importlib.util.spec_from_file_location('sender_config', Path(__file__).parents[2] / 'deploy/configure_sender.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / '.env'
+            original = 'JWT_SECRET=test-key\nINSTAGRAM_APP_SECRET=test-instagram-key\nINSTAGRAM_SYNC_ENABLED=true\nEMAIL_DELIVERY_ENABLED=true\nSMTP_FROM=old@gmail.com\nSMTP_USERNAME=old@gmail.com\nSMTP_PASSWORD=old-test-password\n'
+            path.write_text(original)
+            module.update_sender(path)
+            result = path.read_text()
+            self.assertIn('JWT_SECRET=test-key\n', result)
+            self.assertIn('INSTAGRAM_SYNC_ENABLED=true\n', result)
+            self.assertIn('EMAIL_DELIVERY_ENABLED=false\n', result)
+            self.assertIn('SMTP_REQUIRED_FROM=ipd.cp@iiitd.ac.in\n', result)
+            self.assertIn('SMTP_PASSWORD=\n', result)
+            self.assertNotIn('old-test-password', result)
+            self.assertEqual(next((Path(folder) / 'backups').iterdir()).read_text(), original)
+            module.update_sender(path, 'abcd efgh ijkl mnop')
+            self.assertIn('SMTP_PASSWORD=abcdefghijklmnop\n', path.read_text())
+            before = path.read_text()
+            with self.assertRaises(ValueError): module.update_sender(path, 'short')
+            self.assertEqual(path.read_text(), before)
+
+
 @unittest.skipUnless(os.getenv('CIPD_TEST_DATABASE_URL'), 'Requires an explicit test database')
 class DeploymentTests(unittest.TestCase):
     def setUp(self):

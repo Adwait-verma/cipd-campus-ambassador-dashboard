@@ -18,6 +18,7 @@ type Profile = {
   full_name: string;
   email: string;
   phone_number: string | null;
+  declared_instagram_handle: string | null;
   college_name: string;
   graduation_year: number;
   status: string;
@@ -252,7 +253,7 @@ export default function ProfilePage() {
 
         <p className="mt-2 max-w-2xl text-sm leading-6 text-gray-500">
           Manage your personal and campus information used by the
-          CiPD Campus Ambassador programme.
+          Campus Ambassador Programme.
         </p>
       </section>
 
@@ -344,6 +345,8 @@ export default function ProfilePage() {
           </div>
         </div>
 
+        <p className="mb-5 text-sm text-gray-600">Instagram username provided at registration: {profile.declared_instagram_handle ? `@${profile.declared_instagram_handle}` : "Not provided"}. Your verified connected account is shown under Instagram.</p>
+
         {/* Editable information */}
         <div className="rounded-2xl border border-gray-200 bg-white p-7 shadow-sm">
           <div className="mb-7">
@@ -405,7 +408,7 @@ export default function ProfilePage() {
                 placeholder="+91 9876543210"
                 className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-[#54B9B4]"
               />
-              <p className="mt-1 text-xs text-gray-600">Only you and CiPD administrators can view this number.</p>
+              <p className="mt-1 text-xs text-gray-600">Only you and programme administrators can view this number.</p>
             </div>
 
             <div>

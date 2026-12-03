@@ -148,7 +148,7 @@ export default function AdminCampaignsPage() {
           </h1>
 
           <p className="mt-2 text-gray-500">
-            Create, manage and score CiPD ambassador campaigns.
+            Create, manage and score ambassador campaigns.
           </p>
         </div>
 

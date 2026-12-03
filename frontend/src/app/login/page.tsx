@@ -83,9 +83,6 @@ export default function LoginPage() {
           <div>
             <BrandLogo className="w-44" />
 
-            <p className="mt-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#54B9B4]">
-              Campus Ambassador Programme
-            </p>
           </div>
 
           <div className="max-w-xl">
@@ -98,7 +95,7 @@ export default function LoginPage() {
             </h1>
 
             <p className="mt-6 max-w-lg text-base leading-7 text-gray-300">
-              Help students discover CiPD programmes, workshops and product
+              Help students discover programmes, workshops and product
               innovation at IIIT-Delhi. Share official campaigns, track verified
               engagement and earn recognition for your campus outreach.
             </p>
@@ -128,9 +125,9 @@ export default function LoginPage() {
           </div>
 
           <p className="text-xs text-gray-500">
-            Centre for intelligent Product Development · IIIT-Delhi
+            IIIT-Delhi · Campus Ambassador Programme
             <a href="https://cipd.iiitd.ac.in/" target="_blank" rel="noreferrer" className="mt-2 block text-[#54B9B4] underline">
-              Visit the official CiPD website ↗
+              Visit the official programme website ↗
             </a>
           </p>
         </section>
@@ -147,7 +144,7 @@ export default function LoginPage() {
             </p>
 
             <h2 className="mt-2 text-3xl font-bold text-[#202629]">
-              Sign in to CiPD
+              Sign in to your account
             </h2>
 
             <p className="mt-3 text-sm leading-6 text-gray-600">

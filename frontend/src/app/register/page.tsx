@@ -10,6 +10,7 @@ export default function RegisterPage() {
     fullName: "",
     email: "",
     phoneNumber: "",
+    instagramHandle: "",
     college: "",
     graduationYear: "",
     password: "",
@@ -39,6 +40,7 @@ export default function RegisterPage() {
       !form.fullName.trim() ||
       !form.email.trim() ||
       !form.phoneNumber.trim() ||
+      !form.instagramHandle.trim() ||
       !form.college.trim() ||
       !form.graduationYear.trim() ||
       !form.password ||
@@ -68,6 +70,7 @@ export default function RegisterPage() {
           full_name: form.fullName,
           email: form.email,
           phone_number: form.phoneNumber.trim(),
+          instagram_handle: form.instagramHandle.trim(),
           college_name: form.college,
           graduation_year: Number(form.graduationYear),
           password: form.password,
@@ -87,6 +90,7 @@ export default function RegisterPage() {
         fullName: "",
         email: "",
         phoneNumber: "",
+        instagramHandle: "",
         college: "",
         graduationYear: "",
         password: "",
@@ -108,9 +112,6 @@ export default function RegisterPage() {
           <div>
             <BrandLogo className="w-44" />
 
-            <p className="mt-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#54B9B4]">
-              Campus Ambassador Programme
-            </p>
           </div>
 
           <div className="max-w-lg">
@@ -119,7 +120,7 @@ export default function RegisterPage() {
             </p>
 
             <h1 className="mt-5 text-5xl font-bold leading-tight">
-              Represent CiPD on your campus.
+              Be part of your campus community.
             </h1>
 
             <p className="mt-6 text-base leading-7 text-gray-300">
@@ -130,7 +131,7 @@ export default function RegisterPage() {
 
             <div className="mt-10 space-y-4">
               {[
-                "Participate in official CiPD campaigns",
+                "Participate in official programme campaigns",
                 "Track verified reach and engagement",
                 "Compete on a normalized leaderboard",
                 "Earn 3, 4 and 5 star recognition",
@@ -147,9 +148,9 @@ export default function RegisterPage() {
           </div>
 
           <p className="text-xs text-gray-500">
-            Centre for intelligent Product Development · IIIT-Delhi
+            IIIT-Delhi · Campus Ambassador Programme
             <a href="https://cipd.iiitd.ac.in/" target="_blank" rel="noreferrer" className="mt-2 block text-[#54B9B4] underline">
-              Visit the official CiPD website ↗
+              Visit the official programme website ↗
             </a>
           </p>
         </section>
@@ -225,7 +226,13 @@ export default function RegisterPage() {
                     placeholder="+91 9876543210"
                     className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none transition focus:border-[#54B9B4]"
                   />
-                  <p className="mt-1 text-xs text-gray-600">Used by CiPD administrators to contact you about campaigns.</p>
+                  <p className="mt-1 text-xs text-gray-600">Used by programme administrators to contact you about campaigns.</p>
+                </div>
+
+                <div>
+                  <label htmlFor="instagram-handle" className="text-xs font-semibold uppercase tracking-wider text-gray-600">Instagram username</label>
+                  <input id="instagram-handle" name="instagram_handle" value={form.instagramHandle} onChange={(e) => updateField("instagramHandle", e.target.value)} placeholder="@your_username" maxLength={31} required autoCapitalize="none" spellCheck={false} className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none transition focus:border-[#54B9B4]" />
+                  <p className="mt-1 text-xs text-gray-600">Your administrator can use this to identify your account. You will still need to connect Instagram to verify ownership.</p>
                 </div>
 
                 <div>

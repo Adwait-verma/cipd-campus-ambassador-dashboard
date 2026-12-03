@@ -19,6 +19,11 @@ def main() -> int:
     args = parser.parse_args()
     load_dotenv()
 
+    approved = os.getenv("SMTP_REQUIRED_FROM", "").strip().lower()
+    if approved and os.getenv("SMTP_FROM", "").strip().lower() != approved:
+        print("SMTP_FROM must match the approved SMTP_REQUIRED_FROM sender.")
+        return 1
+
     required = ("SMTP_HOST", "SMTP_FROM", "SMTP_USERNAME", "SMTP_PASSWORD")
     missing = [name for name in required if not os.getenv(name)]
     if missing:
@@ -38,7 +43,7 @@ def main() -> int:
                 message = EmailMessage()
                 message["From"] = os.environ["SMTP_FROM"]
                 message["To"] = os.environ["SMTP_FROM"]
-                message["Subject"] = "CiPD portal email delivery test"
+                message["Subject"] = "Campus Ambassador portal email delivery test"
                 message.set_content(
                     "This is a one-time sender test. No ambassador or queued email was sent."
                 )

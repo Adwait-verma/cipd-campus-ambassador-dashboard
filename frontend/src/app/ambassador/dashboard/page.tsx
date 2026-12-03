@@ -203,7 +203,7 @@ export default function AmbassadorDashboard() {
           </p>
 
           <p className="mt-1 text-sm text-gray-500">
-            Here&apos;s how your CiPD campaign performance is looking.
+            Here&apos;s how your programme campaign performance is looking.
           </p>
           <SyncPolicy compact />
         </div>
@@ -323,7 +323,7 @@ export default function AmbassadorDashboard() {
               </p>
 
               <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-gray-500">
-                Once you submit campaign posts and CiPD retrieves their social
+                Once you submit campaign posts and the programme retrieves their social
                 engagement metrics, your reach and engagement statistics will
                 appear here.
               </p>
@@ -404,7 +404,7 @@ export default function AmbassadorDashboard() {
                 </p>
 
                 <p className="mt-2 text-sm leading-6 text-gray-500">
-                  There is currently no active CiPD campaign within its
+                  There is currently no active programme campaign within its
                   scheduled date range.
                 </p>
               </div>

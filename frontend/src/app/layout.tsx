@@ -13,9 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "CiPD Campus Ambassador Portal | IIIT-Delhi",
-  description: "Campus outreach, campaigns and ambassador performance for the Centre for intelligent Product Development at IIIT-Delhi.",
-  icons: { icon: "/cipd-logo.png" },
+  title: "Campus Ambassador Portal | IIIT-Delhi",
+  description: "Campus outreach, campaigns and ambassador performance for the Campus Ambassador Programme at IIIT-Delhi.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

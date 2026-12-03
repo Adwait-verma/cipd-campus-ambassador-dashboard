@@ -1,4 +1,4 @@
-"""Transactional email queue and monthly reach reports for the CiPD portal."""
+"""Transactional email queue and monthly reach reports for the Campus Ambassador portal."""
 
 import os
 import smtplib
@@ -29,7 +29,11 @@ def missing_email_settings() -> list[str]:
     required = ["SMTP_HOST", "SMTP_FROM"]
     if os.getenv("SMTP_USERNAME"):
         required.append("SMTP_PASSWORD")
-    return [name for name in required if not os.getenv(name)]
+    missing = [name for name in required if not os.getenv(name)]
+    approved = os.getenv("SMTP_REQUIRED_FROM", "").strip().lower()
+    if approved and os.getenv("SMTP_FROM", "").strip().lower() != approved:
+        missing.append("SMTP_FROM must match SMTP_REQUIRED_FROM")
+    return missing
 
 
 def email_ready() -> bool:
@@ -53,7 +57,7 @@ def portal_url() -> str:
 def welcome_email_body(full_name: str, invite_url: str | None) -> str:
     body = (
         f"Hello {full_name},\n\n"
-        "Welcome to the CiPD Campus Ambassador Programme! Your account is ready. "
+        "Welcome to the Campus Ambassador Programme! Your account is ready. "
         "You can explore campaigns now; scoring eligibility starts after your "
         "Instagram account is verified.\n\n"
         "YOUR NEXT STEPS\n"
@@ -72,7 +76,7 @@ def welcome_email_body(full_name: str, invite_url: str | None) -> str:
         body
         + f"Step-by-step guide: {portal_url()}/ambassador/guide\n"
         + f"Sign in: {portal_url()}/login\n\n"
-        + "CiPD Campus Ambassador Programme"
+        + "Campus Ambassador Programme"
     )
 
 
@@ -87,7 +91,7 @@ def queue_welcome_email(conn, user_id: int, full_name: str, invite_url: str | No
         RETURNING message_id
     """), {
         "user_id": user_id,
-        "subject": "Welcome to CiPD | Your ambassador next steps",
+        "subject": "Welcome | Your ambassador next steps",
         "body": welcome_email_body(full_name, invite_url),
     }).fetchone()
     return result is not None
@@ -116,7 +120,7 @@ def queue_broadcast(
         body = f"Hello {recipient.full_name},\n\n{message}\n\n"
         if invite_url:
             body += f"Official WhatsApp group invite: {invite_url}\n\n"
-        body += "This message was sent by a CiPD administrator."
+        body += "This message was sent by a programme administrator."
         conn.execute(text("""
             INSERT INTO email_outbox (user_id, kind, broadcast_id, subject, body)
             VALUES (:user_id, 'BROADCAST', :broadcast_id, :subject, :body)
@@ -130,7 +134,7 @@ def queue_broadcast(
 
 
 def campaign_email_subject(campaign: dict) -> str:
-    return f"New CiPD campaign: {campaign['title']}"
+    return f"New campaign: {campaign['title']}"
 
 
 def campaign_email_body(
@@ -146,7 +150,7 @@ def campaign_email_body(
     )
     return (
         f"Hello {full_name},\n\n"
-        f"A new CiPD campaign has been listed: {campaign['title']}\n\n"
+        f"A new campaign has been listed: {campaign['title']}\n\n"
         "CAMPAIGN DETAILS\n"
         f"Campaign dates: {campaign['start_date']} to {campaign['end_date']}\n"
         f"Official content URL: {official_url}\n"
@@ -159,7 +163,7 @@ def campaign_email_body(
         "3. Submit the direct URL of your published post on the campaign page.\n"
         "4. Instagram metrics and campaign ratings update automatically. Check Performance after the next update.\n\n"
         f"Open campaign: {page_url}\n\n"
-        "CiPD Campus Ambassador Programme\n"
+        "Campus Ambassador Programme\n"
         "You received this announcement because you registered as an ambassador."
     )
 
@@ -198,12 +202,12 @@ def queue_password_reset_email(
 ) -> bool:
     body = (
         f"Hello {full_name},\n\n"
-        "We received a request to reset your CiPD portal password.\n\n"
+        "We received a request to reset your Campus Ambassador portal password.\n\n"
         f"Reset your password: {reset_url}\n\n"
         "This link expires in 30 minutes and can be used only once. If you did "
         "not request this change, you can ignore this email. Your existing "
         "password remains unchanged.\n\n"
-        "CiPD Campus Ambassador Programme"
+        "Campus Ambassador Programme"
     )
     result = conn.execute(text("""
         INSERT INTO email_outbox (
@@ -217,7 +221,7 @@ def queue_password_reset_email(
     """), {
         "user_id": user_id,
         "reset_request_id": reset_request_id,
-        "subject": "Reset your CiPD portal password",
+        "subject": "Reset your Campus Ambassador portal password",
         "body": body,
     }).fetchone()
     return result is not None
@@ -231,10 +235,10 @@ def queue_password_changed_email(
 ) -> bool:
     body = (
         f"Hello {full_name},\n\n"
-        "Your CiPD portal password was changed successfully. If you did not "
+        "Your Campus Ambassador portal password was changed successfully. If you did not "
         "make this change, contact the programme administrator immediately.\n\n"
         f"Sign in: {portal_url()}/login\n\n"
-        "CiPD Campus Ambassador Programme"
+        "Campus Ambassador Programme"
     )
     result = conn.execute(text("""
         INSERT INTO email_outbox (
@@ -248,7 +252,7 @@ def queue_password_changed_email(
     """), {
         "user_id": user_id,
         "reset_request_id": reset_request_id,
-        "subject": "Your CiPD portal password was changed",
+        "subject": "Your Campus Ambassador portal password was changed",
         "body": body,
     }).fetchone()
     return result is not None
@@ -384,7 +388,7 @@ def monthly_email_body(row: dict, label: str, benchmark: str) -> str:
         )
     return (
         f"Hello {row['full_name']},\n\n"
-        f"Here is your CiPD ambassador report for {label}.\n\n"
+        f"Here is your Campus Ambassador report for {label}.\n\n"
         f"Prepared: {datetime.now(INDIA_TIME).strftime('%d %B %Y, %H:%M IST')}\n\n"
         "YOUR VERIFIED MONTHLY ACTIVITY\n"
         f"Total reach: {row['reach']:,}\n"
@@ -404,7 +408,7 @@ def monthly_email_body(row: dict, label: str, benchmark: str) -> str:
         "normalized score, not raw reach; platform figures show each leader's "
         "verified activity for this report month.\n\n"
         f"View performance: {portal_url()}/ambassador/performance\n\n"
-        "CiPD Campus Ambassador Programme"
+        "Campus Ambassador Programme"
     )
 
 
@@ -435,7 +439,7 @@ def queue_monthly_reports(conn, month: date) -> int:
             RETURNING message_id
         """), {
             "user_id": row["user_id"], "month": month,
-            "subject": f"Your CiPD ambassador report | {label}",
+            "subject": f"Your Campus Ambassador report | {label}",
             "body": monthly_email_body(row, label, benchmark),
         }).fetchone()
         queued += int(result is not None)
