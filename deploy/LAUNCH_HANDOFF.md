@@ -13,6 +13,15 @@ Start with a limited Instagram tester pilot. A team member with Meta app admin a
 
 ## Manual Instagram pilot
 
+Adwait handles the Meta Developer dashboard, Instagram tester invitations and
+any Meta-side URL changes. The developer already has server access and handles
+the portal code, deployment, policy pages and mail configuration. The developer
+can use the existing server configuration for Instagram integration. Coordinate
+callback changes with Adwait when moving the portal under `/ambassador`.
+
+The developer should provide the final callback URL and public Privacy, Terms
+and deletion URLs to Adwait, then test the portal with an account Adwait invited.
+
 1. The ambassador registers using the Instagram username of the Business or Creator account they will use for posts. The supplied username appears separately from any verified connection in the admin profile and CSV.
 2. The **Meta app administrator** opens **App roles** in the existing Meta app and invites that username as an **Instagram Tester**. The team has Meta Developer admin access.
 3. The ambassador accepts in Instagram under **Apps and Websites**, returns to the portal, clicks **Connect Instagram**, signs in with the intended account, and grants the permissions. Track each account as invited, accepted, connected, or metrics verified.
@@ -43,6 +52,23 @@ If the Instagram Business Login setup requires a separate data deletion or deaut
 The privacy and terms pages and the path-aware production build remain implementation work. The Docker preview on the server used an SSH tunnel and ngrok. Check which revision is running before assuming the latest commits are deployed.
 
 ## Official mail and administration
+
+### Supplied programme details
+
+| Setting | Value |
+| --- | --- |
+| Portal path | `https://cipd.iiitd.ac.in/ambassador` |
+| Administrator name | `CiPD ADMIN` |
+| Administrator login and public help email | `cipd@iiitd.ac.in` |
+| Public help phone | `+91 92177 23387` |
+| Only approved outgoing sender | `ipd.cp@iiitd.ac.in` |
+| Mail provider | Google Workspace |
+| SMTP server | `smtp.gmail.com` |
+| SMTP port and encryption | `587` with STARTTLS |
+| WhatsApp group invite | [Open the programme invite](https://chat.whatsapp.com/JDQZl2dTxyE3xisyzcor0D) |
+
+Save the supplied group link through Admin Settings and verify it opens from an
+ambassador account. Retain the existing Instagram integration values on the server.
 
 - Use `ipd.cp@iiitd.ac.in` as the only outgoing sender. `python3 deploy/configure_sender.py` prepares the sender with automatic delivery paused. Use `--set-password` to enter the Google app password privately, or arrange a relay with IT if the college restricts app passwords. Keep existing Instagram and database values on the server. [Google Workspace SMTP](https://knowledge.workspace.google.com/admin/gmail/send-email-from-a-printer-scanner-or-app)
 - Reload the backend and verify SMTP with `check_email.py`, then use its `--send-self` option to test receipt. Review the existing outbox and activation cutoff before enabling automatic delivery. Verify welcome and password reset email from the new address with controlled recipients.
