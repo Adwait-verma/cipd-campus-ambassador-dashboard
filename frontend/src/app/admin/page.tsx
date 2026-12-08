@@ -1,5 +1,5 @@
 "use client";
-import { authFetch } from "@/lib/api";
+import { authFetch, LOGIN_PATH } from "@/lib/api";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
@@ -46,7 +46,7 @@ export default function AdminOverviewPage() {
         sessionStorage.getItem("cipd_user");
 
       if (!storedUser) {
-        window.location.replace("/login");
+        window.location.replace(LOGIN_PATH);
         return;
       }
 
@@ -54,7 +54,7 @@ export default function AdminOverviewPage() {
         const user = JSON.parse(storedUser);
 
         if (user.role !== "ADMIN") {
-          window.location.replace("/login");
+          window.location.replace(LOGIN_PATH);
           return;
         }
 

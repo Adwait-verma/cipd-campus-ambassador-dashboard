@@ -1,5 +1,5 @@
 "use client";
-import { authFetch } from "@/lib/api";
+import { authFetch, LOGIN_PATH } from "@/lib/api";
 import CampaignManagement from "@/components/CampaignManagement";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -73,7 +73,7 @@ export default function AdminCampaignDetailPage() {
     const storedUser = sessionStorage.getItem("cipd_user");
 
     if (!storedUser) {
-      window.location.replace("/login");
+      window.location.replace(LOGIN_PATH);
       return;
     }
 
@@ -81,14 +81,14 @@ export default function AdminCampaignDetailPage() {
       const user = JSON.parse(storedUser);
 
       if (user.role !== "ADMIN") {
-        window.location.replace("/login");
+        window.location.replace(LOGIN_PATH);
         return;
       }
 
       queueMicrotask(() => loadCampaign());
     } catch {
       sessionStorage.removeItem("cipd_user");
-      window.location.replace("/login");
+      window.location.replace(LOGIN_PATH);
     }
   }, [loadCampaign]);
 

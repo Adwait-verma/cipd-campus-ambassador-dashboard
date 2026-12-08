@@ -433,6 +433,36 @@ def log_admin_activity(
     })
 
 
+# Manual Instagram tester pilot stage, highest reached first. `a` is the ambassadors row.
+# Invited/accepted are recorded by an admin; connected and metrics-verified are derived.
+PILOT_STAGE_SQL = """
+    CASE
+        WHEN EXISTS (
+            SELECT 1 FROM instagram_social_accounts ps
+            WHERE ps.ambassador_id = a.ambassador_id AND ps.verified
+        ) AND EXISTS (
+            SELECT 1 FROM instagram_campaign_posts pp
+            WHERE pp.ambassador_id = a.ambassador_id AND pp.is_verified
+        ) THEN 'METRICS_VERIFIED'
+        WHEN EXISTS (
+            SELECT 1 FROM instagram_social_accounts ps
+            WHERE ps.ambassador_id = a.ambassador_id AND ps.verified
+        ) THEN 'CONNECTED'
+        WHEN a.tester_accepted_at IS NOT NULL THEN 'ACCEPTED'
+        WHEN a.tester_invited_at IS NOT NULL THEN 'INVITED'
+        ELSE 'NOT_INVITED'
+    END
+"""
+
+PILOT_STAGE_LABELS = {
+    "NOT_INVITED": "Not invited",
+    "INVITED": "Invited",
+    "ACCEPTED": "Accepted",
+    "CONNECTED": "Connected",
+    "METRICS_VERIFIED": "Metrics verified",
+}
+
+
 def privacy_preserving_rate_limit_hash(kind: str, value: str) -> str:
     return hmac.new(
         JWT_SECRET.encode("utf-8"),
@@ -2513,6 +2543,7 @@ def export_admin_ambassadors_csv(
                 a.college_name, a.graduation_year, a.status,
                 a.declared_instagram_handle,
                 COALESCE(s.social_accounts, '') AS social_accounts,
+                """ + PILOT_STAGE_SQL + """ AS pilot_stage,
                 u.created_at
             FROM ambassadors a
             JOIN users u ON u.user_id = a.user_id
@@ -2524,7 +2555,8 @@ def export_admin_ambassadors_csv(
     writer = csv.writer(output)
     writer.writerow([
         "Full Name", "Email", "Mobile Number", "College / University",
-        "Graduation Year", "Status", "Instagram Handle (Provided)", "Connected Instagram Accounts", "Registered At",
+        "Graduation Year", "Status", "Instagram Handle (Provided)", "Connected Instagram Accounts",
+        "Instagram Pilot Stage", "Registered At",
     ])
     for row in rows:
         item = row._mapping
@@ -2533,7 +2565,9 @@ def export_admin_ambassadors_csv(
             csv_safe(item["phone_number"]), csv_safe(item["college_name"]),
             item["graduation_year"], item["status"],
             csv_safe(item["declared_instagram_handle"]),
-            csv_safe(item["social_accounts"]), item["created_at"].isoformat(),
+            csv_safe(item["social_accounts"]),
+            PILOT_STAGE_LABELS.get(item["pilot_stage"], item["pilot_stage"]),
+            item["created_at"].isoformat(),
         ])
     with engine.begin() as conn:
         log_admin_activity(
@@ -2624,6 +2658,9 @@ def get_admin_ambassadors(
                         a.graduation_year,
                         a.declared_instagram_handle,
                         a.status,
+                        a.tester_invited_at,
+                        a.tester_accepted_at,
+                        """ + PILOT_STAGE_SQL + """ AS pilot_stage,
 
                         COALESCE(
                             sp.platforms,
@@ -2672,6 +2709,63 @@ def get_admin_ambassadors(
             detail=f"Failed to load ambassadors: {e}"
         )
 
+class TesterPilotUpdate(BaseModel):
+    invited: bool
+    accepted: bool
+
+
+@app.put("/admin/ambassadors/{ambassador_id}/tester-pilot")
+def update_ambassador_tester_pilot(
+    ambassador_id: int,
+    data: TesterPilotUpdate,
+    current_user: dict = Depends(require_admin),
+):
+    """Record the manual Meta tester invitation; accepting implies invited.
+
+    This only tracks progress. Invitations are sent in the Meta App Dashboard and
+    the Instagram connection is still verified through the ambassador's own consent.
+    """
+    invited = data.invited or data.accepted
+    with engine.begin() as conn:
+        row = conn.execute(text("""
+            UPDATE ambassadors a SET
+                tester_invited_at = CASE WHEN :invited
+                    THEN COALESCE(a.tester_invited_at, CURRENT_TIMESTAMP) END,
+                tester_accepted_at = CASE WHEN :accepted
+                    THEN COALESCE(a.tester_accepted_at, CURRENT_TIMESTAMP) END
+            WHERE a.ambassador_id = :ambassador_id
+            RETURNING a.ambassador_id, a.tester_invited_at, a.tester_accepted_at,
+                a.declared_instagram_handle
+        """), {
+            "invited": invited,
+            "accepted": data.accepted,
+            "ambassador_id": ambassador_id,
+        }).mappings().fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Ambassador not found.")
+        stage = conn.execute(
+            text("SELECT " + PILOT_STAGE_SQL + " FROM ambassadors a WHERE a.ambassador_id = :ambassador_id"),
+            {"ambassador_id": ambassador_id},
+        ).scalar()
+        handle = row["declared_instagram_handle"]
+        log_admin_activity(
+            conn,
+            current_user,
+            "TESTER_PILOT_UPDATED",
+            f"Instagram tester pilot for {'@' + handle if handle else 'ambassador'}: "
+            f"invited={'yes' if invited else 'no'}, accepted={'yes' if data.accepted else 'no'}.",
+            "ambassador",
+            ambassador_id,
+        )
+    return {
+        "ambassador_id": ambassador_id,
+        "tester_invited_at": row["tester_invited_at"],
+        "tester_accepted_at": row["tester_accepted_at"],
+        "pilot_stage": stage,
+        "message": f"Pilot stage: {PILOT_STAGE_LABELS.get(stage, stage)}.",
+    }
+
+
 @app.get("/admin/ambassadors/{ambassador_id}")
 def get_admin_ambassador_detail(
     ambassador_id: int,
@@ -2691,7 +2785,10 @@ def get_admin_ambassador_detail(
                         a.college_name,
                         a.graduation_year,
                         a.declared_instagram_handle,
-                        a.status
+                        a.status,
+                        a.tester_invited_at,
+                        a.tester_accepted_at,
+                        """ + PILOT_STAGE_SQL + """ AS pilot_stage
                     FROM ambassadors a
                     JOIN users u
                         ON u.user_id = a.user_id

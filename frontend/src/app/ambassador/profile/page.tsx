@@ -1,6 +1,6 @@
 "use client";
 
-import { authFetch } from "@/lib/api";
+import { authFetch, LOGIN_PATH } from "@/lib/api";
 import MembershipControls from "@/components/MembershipControls";
 import ConnectionHealth from "@/components/ConnectionHealth";
 import { useEffect, useState } from "react";
@@ -46,14 +46,14 @@ export default function ProfilePage() {
         const stored = sessionStorage.getItem("cipd_user");
 
         if (!stored) {
-          window.location.replace("/login");
+          window.location.replace(LOGIN_PATH);
           return;
         }
 
         const user: StoredUser = JSON.parse(stored);
 
         if (user.role !== "AMBASSADOR") {
-          window.location.replace("/login");
+          window.location.replace(LOGIN_PATH);
           return;
         }
 

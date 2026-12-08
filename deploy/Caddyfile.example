@@ -1,6 +1,29 @@
-# APPEND this separate site block to a COPY of the existing Caddyfile.
-# Replace the hostname; do not replace the existing file/site blocks.
-# Requires compose.ambassador.edge.yml and the existing cipd_default network.
-ambassadors.example.edu {
-    reverse_proxy cipd-ambassador-portal:3000
+# Path-scoped route for https://cipd.iiitd.ac.in/ambassador.
+#
+# Do NOT replace the live Caddyfile with this file. Copy the existing
+# /home/iiitd/cipd/Caddyfile, then paste ONLY the `handle` block below inside the
+# existing cipd.iiitd.ac.in site block, ABOVE its other handle/route/file_server
+# directives. Keep every existing directive unchanged.
+#
+# Requires:
+# - compose.ambassador.edge.yml (joins the portal to the cipd_default network
+#   with the alias cipd-ambassador-portal);
+# - a frontend image built with NEXT_PUBLIC_BASE_PATH=/ambassador (the default
+#   in compose.ambassador.yml).
+#
+# Use `handle`, not `handle_path`: the Next.js build expects the /ambassador
+# prefix, so Caddy must forward it unchanged. The matcher covers the exact
+# /ambassador path and everything under /ambassador/. Paths such as
+# /ambassadors or /ambassador-old are NOT matched and stay with the existing site.
+
+cipd.iiitd.ac.in {
+    @ambassador_portal path /ambassador /ambassador/*
+    handle @ambassador_portal {
+        reverse_proxy cipd-ambassador-portal:3000
+    }
+
+    # ... existing directives for the main website stay here, unchanged ...
 }
+
+# Rollback: restore the backed-up Caddyfile (or delete the two-part block
+# above), validate, then gracefully reload. See deploy/README.md section 3.

@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import BrandLogo from "@/components/BrandLogo";
+import { withBasePath } from "@/lib/api";
 import PasswordInput from "@/components/PasswordInput";
+import PolicyLinks from "@/components/PolicyLinks";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -23,7 +25,7 @@ export default function LoginPage() {
     }
 
     try {
-      const response = await fetch("/api/login", {
+      const response = await fetch(withBasePath("/api/login"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -255,6 +257,7 @@ export default function LoginPage() {
                 </Link>
               </p>
             )}
+            <PolicyLinks className="mt-6 text-center" />
           </div>
         </section>
       </div>

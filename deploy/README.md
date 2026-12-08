@@ -21,9 +21,11 @@ its separate server update must be applied before those UI changes appear there.
 
 The launch target is `https://cipd.iiitd.ac.in/ambassador`, on the existing
 HTTPS hostname. Follow the [launch handoff](LAUNCH_HANDOFF.md) for the
-required application changes, tester workflow and pilot checklist. This
-checkout still targets a root deployment, so test the prefixed build before
-connecting it to the public site.
+required application changes, tester workflow and pilot checklist. The
+frontend image is now built for the `/ambassador` path by default
+(`AMBASSADOR_BASE_PATH` in deploy/.env). Every portal URL, including the SSH
+preview, therefore starts with `/ambassador`. Public `/ambassador/privacy` and
+`/ambassador/terms` pages are part of the build.
 
 ## Architecture
 
@@ -54,12 +56,14 @@ It is stored separately from OAuth-verified account data and appears explicitly
 as supplied in profiles and CSV exports. Existing members remain valid with an
 empty supplied username; their connected verified accounts are unchanged.
 
-Browser -> existing Caddy -> ambassador frontend:3000 -> /api/* -> backend:8000
--> separate PostgreSQL database. Next.js removes /api before forwarding to FastAPI.
-The preview OAuth callback uses /api/ambassador/social-accounts/instagram/callback.
-For production, verify the callback under the portal prefix and use its full URL
-in both Meta and INSTAGRAM_REDIRECT_URI. The underlying Instagram routes and token
-exchange are preserved.
+Browser -> existing Caddy (/ambassador, /ambassador/*) -> ambassador frontend:3000
+-> /ambassador/api/* -> backend:8000 -> separate PostgreSQL database. Next.js
+removes /ambassador/api before forwarding to FastAPI, so backend routes are
+unchanged. The production OAuth callback is
+https://cipd.iiitd.ac.in/ambassador/api/ambassador/social-accounts/instagram/callback.
+Verify it on the deployed build, then use that exact URL in both Meta and
+INSTAGRAM_REDIRECT_URI. The underlying Instagram routes and token exchange are
+preserved.
 Authorization now requests both instagram_business_basic and
 instagram_business_manage_insights (user-approved update on 2026-12-02).
 Existing connections must reconnect to grant the insights permission.
@@ -161,8 +165,9 @@ Validate without displaying resolved secrets:
 docker compose --env-file deploy/.env -f compose.ambassador.yml config --quiet
 docker compose --env-file deploy/.env -f compose.ambassador.yml up -d --wait
 docker compose --env-file deploy/.env -f compose.ambassador.yml ps
-curl --fail http://127.0.0.1:3100/login -o /dev/null
-curl --fail http://127.0.0.1:3100/api/health
+curl --fail http://127.0.0.1:3100/ambassador/login -o /dev/null
+curl --fail http://127.0.0.1:3100/ambassador/privacy -o /dev/null
+curl --fail http://127.0.0.1:3100/ambassador/api/health
 ```
 
 The init service initializes a new empty database from the current schema without
@@ -184,7 +189,7 @@ From your laptop, open an SSH tunnel and leave it running:
 ssh -N -L 3100:127.0.0.1:3100 iiitd@192.168.1.78
 ```
 
-Open http://localhost:3100. Verify login, register a test ambassador, help/contact,
+Open http://localhost:3100/ambassador/login. Verify login, register a test ambassador, help/contact,
 settings, campaign preview/edit/archive, rankings and activity logs. New database
 starts without historical campaigns or users. Set cipd@iiitd.ac.in as the support
 contact in Admin Settings. Do not send announcements to real users during tests.
@@ -202,11 +207,20 @@ laptop test is insufficient. For Gmail use port 587 STARTTLS and an app password
 
 ## 3. Existing website routing and Instagram
 
-Use the current site's HTTPS and route the portal under `/ambassador` once the
-prefixed app build is ready. Set PUBLIC_FRONTEND_URL and FRONTEND_URL to the
-mounted portal URL. Set INSTAGRAM_REDIRECT_URI to the verified prefixed
-callback and register the identical URL in Meta. See the
-[launch handoff](LAUNCH_HANDOFF.md) for the expected path and tester steps.
+Use the current site's HTTPS and route the portal under `/ambassador`. In
+deploy/.env set:
+
+```sh
+AMBASSADOR_BASE_PATH=/ambassador
+PUBLIC_FRONTEND_URL=https://cipd.iiitd.ac.in/ambassador
+FRONTEND_URL=https://cipd.iiitd.ac.in/ambassador
+INSTAGRAM_REDIRECT_URI=https://cipd.iiitd.ac.in/ambassador/api/ambassador/social-accounts/instagram/callback
+```
+
+Register the identical redirect URI in Meta (coordinate with the Meta app
+administrator). A change to AMBASSADOR_BASE_PATH needs a frontend rebuild; URL
+changes need the backend recreated. See the [launch handoff](LAUNCH_HANDOFF.md)
+for the tester steps.
 
 Before editing routing, record the existing main-site HTTPS response and check its
 home page/CMS. Back up the current Caddyfile while preserving permissions. Have
@@ -220,10 +234,12 @@ docker compose --env-file deploy/.env -f compose.ambassador.yml -f compose.ambas
 docker compose --env-file deploy/.env -f compose.ambassador.yml -f compose.ambassador.edge.yml up -d --wait
 ```
 
-Add a path-scoped route to a reviewed copy of the existing Caddyfile. The
-standalone hostname in Caddyfile.example illustrates a different layout.
-Match both /ambassador and /ambassador/* and route them to the ambassador
-frontend while preserving the prefix for a Next.js basePath deployment.
+Add a path-scoped route to a reviewed copy of the existing Caddyfile, inside the
+existing `cipd.iiitd.ac.in` site block and before its other handlers.
+[Caddyfile.example](Caddyfile.example) shows the block. It matches both
+`/ambassador` and `/ambassador/*` and uses `handle`, not `handle_path`, so the
+prefix reaches the Next.js basePath build unchanged. Other paths, including
+`/ambassadors`, stay with the existing site.
 Validate the complete candidate with
 the same Caddy image, modules, mounts and required environment as the live service
 before installation. File locations/mounts must be confirmed before giving an
@@ -291,7 +307,10 @@ run its init service once, then start with both Compose files and verify. Do not
 scale backend beyond one process. Never alter an already recorded migration.
 
 For a routing problem, restore the backed-up complete Caddyfile using the reviewed
-mount-safe procedure, validate, and reload. For application rollback, select the
+mount-safe procedure, validate, and reload. Removing only the
+`@ambassador_portal` matcher and its `handle` block also returns `/ambassador`
+traffic to the main site. To keep using the SSH preview after a rollback, leave
+the ambassador services running without compose.ambassador.edge.yml. For application rollback, select the
 previous frontend/backend images. If schema compatibility is uncertain, stop only
 the ambassador services and restore its backup into a separate database before
 switching. Database restore overwrites data; review exact target before doing it.

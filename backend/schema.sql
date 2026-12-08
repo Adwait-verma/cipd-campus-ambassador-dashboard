@@ -18,6 +18,8 @@ CREATE TABLE ambassadors (
     college_name VARCHAR(150) NOT NULL,
     graduation_year INT NOT NULL,
     declared_instagram_handle VARCHAR(30),
+    tester_invited_at TIMESTAMPTZ,
+    tester_accepted_at TIMESTAMPTZ,
     status VARCHAR(20) DEFAULT 'ACTIVE',
     left_at TIMESTAMPTZ
 );

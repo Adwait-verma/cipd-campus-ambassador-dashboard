@@ -1,6 +1,7 @@
 "use client";
 
 import BrandLogo from "@/components/BrandLogo";
+import { withBasePath } from "@/lib/api";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -16,7 +17,7 @@ export default function ForgotPasswordPage() {
     setMessage("");
     setError("");
     try {
-      const response = await fetch("/api/forgot-password", {
+      const response = await fetch(withBasePath("/api/forgot-password"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim() }),

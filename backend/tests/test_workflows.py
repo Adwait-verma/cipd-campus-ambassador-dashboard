@@ -102,6 +102,35 @@ class WorkflowTests(unittest.TestCase):
         profile = main.get_ambassador_profile(result['user_id'], {'user_id':result['user_id'],'role':'AMBASSADOR'})
         self.assertEqual(profile['profile']['declared_instagram_handle'], 'campus.test_01')
 
+    def test_tester_pilot_tracks_manual_invite_then_derives_connection_and_metrics(self):
+        import csv
+        import io
+        update = self.endpoint('/admin/ambassadors/{ambassador_id}/tester-pilot', 'PUT')
+        detail = lambda: main.get_admin_ambassador_detail(1, self.admin)['ambassador']
+        self.assertEqual(detail()['pilot_stage'], 'NOT_INVITED')
+        self.assertEqual(update(1, main.TesterPilotUpdate(invited=True, accepted=False), self.admin)['pilot_stage'], 'INVITED')
+        invited_at = detail()['tester_invited_at']
+        # Accepting implies invited and keeps the original invitation time.
+        self.assertEqual(update(1, main.TesterPilotUpdate(invited=False, accepted=True), self.admin)['pilot_stage'], 'ACCEPTED')
+        self.assertEqual(detail()['tester_invited_at'], invited_at)
+        self.conn.execute(text("""INSERT INTO social_accounts(ambassador_id,platform,platform_user_id,profile_handle,verified)
+            VALUES (1,'INSTAGRAM','ig-1','pilot.one',TRUE)"""))
+        self.assertEqual(detail()['pilot_stage'], 'CONNECTED')
+        self.conn.execute(text("""INSERT INTO campaigns(title,start_date,end_date) VALUES ('Pilot',CURRENT_DATE,CURRENT_DATE+1)"""))
+        self.conn.execute(text("""INSERT INTO campaign_posts(campaign_id,ambassador_id,platform,post_url,platform_post_id,is_verified)
+            VALUES (1,1,'INSTAGRAM','https://instagram.com/p/x','m-1',TRUE)"""))
+        self.assertEqual(detail()['pilot_stage'], 'METRICS_VERIFIED')
+        rows = list(csv.DictReader(io.StringIO(main.export_admin_ambassadors_csv(self.admin).body.decode('utf-8-sig'))))
+        self.assertEqual(next(r for r in rows if r['Email']=='current@example.org')['Instagram Pilot Stage'], 'Metrics verified')
+        self.assertEqual(next(r for r in rows if r['Email']=='departed@example.org')['Instagram Pilot Stage'], 'Not invited')
+        update(2, main.TesterPilotUpdate(invited=True, accepted=True), self.admin)
+        cleared = update(2, main.TesterPilotUpdate(invited=False, accepted=False), self.admin)
+        self.assertEqual((cleared['pilot_stage'], cleared['tester_invited_at'], cleared['tester_accepted_at']), ('NOT_INVITED', None, None))
+        self.assertEqual(self.conn.execute(text("SELECT COUNT(*) FROM admin_activity_logs WHERE action='TESTER_PILOT_UPDATED'")).scalar(), 4)
+        with self.assertRaises(HTTPException) as missing:
+            update(999, main.TesterPilotUpdate(invited=True, accepted=False), self.admin)
+        self.assertEqual(missing.exception.status_code, 404)
+
     def test_registration_rejects_a_profile_url_as_username_before_creating_user(self):
         data = main.RegisterRequest(full_name='Invalid', email='invalid-handle@example.org',
             phone_number='9876543210', college_name='Test College', graduation_year=2028,

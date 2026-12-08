@@ -4,7 +4,14 @@
 
 Start with the [manual Instagram pilot and launch handoff](deploy/LAUNCH_HANDOFF.md).
 It lists the team inputs, Meta steps, policy pages, mail setup and remaining work
-to host the portal at `cipd.iiitd.ac.in/ambassador`.
+to host the portal at `cipd.iiitd.ac.in/ambassador`. Its **Implementation status**
+section records what this checkout implements and what still needs the server or Meta.
+
+The frontend reads its mount path from `NEXT_PUBLIC_BASE_PATH` at build time.
+Local `npm run dev` uses the site root. Docker builds default to `/ambassador`.
+Public policy pages are at `/privacy` (with `#data-deletion`) and `/terms` under
+that path. Existing databases apply `backend/migrations/20261208_instagram_tester_pilot.sql`
+for tester-pilot tracking; the Docker `init` service applies it automatically.
 
 See [the deployment handover](deploy/README.md) for the isolated Docker Compose
 setup, SSH-tunnel preview, production configuration, existing Caddy integration,

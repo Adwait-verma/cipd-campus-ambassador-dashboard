@@ -1,6 +1,7 @@
 "use client";
 
 import BrandLogo from "@/components/BrandLogo";
+import { withBasePath } from "@/lib/api";
 import PasswordInput from "@/components/PasswordInput";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -24,7 +25,7 @@ function ResetPasswordForm() {
     if (password !== confirmation) return setError("Passwords do not match.");
     setLoading(true);
     try {
-      const response = await fetch("/api/reset-password", {
+      const response = await fetch(withBasePath("/api/reset-password"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token, password }),

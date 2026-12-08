@@ -1,6 +1,6 @@
 "use client";
 
-import { authFetch } from "@/lib/api";
+import { authFetch, LOGIN_PATH } from "@/lib/api";
 import SyncPolicy from "@/components/SyncPolicy";
 import { submissionProgress } from "@/lib/submission-progress";
 import Link from "next/link";
@@ -103,7 +103,7 @@ export default function CampaignDetailPage() {
     const storedUser = sessionStorage.getItem("cipd_user");
 
     if (!storedUser) {
-      window.location.replace("/login");
+      window.location.replace(LOGIN_PATH);
       return;
     }
 
@@ -111,7 +111,7 @@ export default function CampaignDetailPage() {
       const parsedUser: LoggedInUser = JSON.parse(storedUser);
 
       if (parsedUser.role !== "AMBASSADOR") {
-        window.location.replace("/login");
+        window.location.replace(LOGIN_PATH);
         return;
       }
 
@@ -119,7 +119,7 @@ export default function CampaignDetailPage() {
       queueMicrotask(() => loadPage(parsedUser.user_id));
     } catch {
       sessionStorage.removeItem("cipd_user");
-      window.location.replace("/login");
+      window.location.replace(LOGIN_PATH);
     }
   }, [loadPage]);
 

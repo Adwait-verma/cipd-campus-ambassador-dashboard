@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { authFetch } from "@/lib/api";
+import { authFetch, LOGIN_PATH } from "@/lib/api";
 
 type Account = { account_id: number; profile_handle: string; follower_count: number; verified: boolean; updated_at: string };
 export default function SocialAccountsPage() {
@@ -18,7 +18,7 @@ export default function SocialAccountsPage() {
     async function load() {
       try {
         const stored = sessionStorage.getItem("cipd_user");
-        if (!stored) { window.location.replace("/login"); return; }
+        if (!stored) { window.location.replace(LOGIN_PATH); return; }
         const user = JSON.parse(stored);
         const [r, membership] = await Promise.all([
           authFetch(`http://127.0.0.1:8000/ambassador/social-accounts/${user.user_id}`, { signal: controller.signal }),

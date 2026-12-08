@@ -1,6 +1,6 @@
 "use client";
 
-import { authFetch } from "@/lib/api";
+import { authFetch, LOGIN_PATH } from "@/lib/api";
 import SyncPolicy from "@/components/SyncPolicy";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -82,7 +82,7 @@ export default function AmbassadorDashboard() {
       const storedUser = sessionStorage.getItem("cipd_user");
 
       if (!storedUser) {
-        window.location.replace("/login");
+        window.location.replace(LOGIN_PATH);
         return;
       }
 
@@ -90,7 +90,7 @@ export default function AmbassadorDashboard() {
         const user: LoggedInUser = JSON.parse(storedUser);
 
         if (user.role !== "AMBASSADOR") {
-          window.location.replace("/login");
+          window.location.replace(LOGIN_PATH);
           return;
         }
 

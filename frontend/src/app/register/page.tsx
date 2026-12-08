@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import BrandLogo from "@/components/BrandLogo";
+import { withBasePath } from "@/lib/api";
 import PasswordInput from "@/components/PasswordInput";
 
 export default function RegisterPage() {
@@ -61,7 +62,7 @@ export default function RegisterPage() {
     }
 
     try {
-      const response = await fetch("/api/register", {
+      const response = await fetch(withBasePath("/api/register"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -335,9 +336,16 @@ export default function RegisterPage() {
                 </div>
               )}
 
+              <p className="mt-6 text-xs leading-5 text-gray-500">
+                By creating an account you agree to the{" "}
+                <Link href="/terms" className="font-semibold text-[#238C89] underline">Terms of Service</Link>{" "}
+                and confirm you have read the{" "}
+                <Link href="/privacy" className="font-semibold text-[#238C89] underline">Privacy Policy</Link>.
+              </p>
+
               <button
                 type="submit"
-                className="mt-7 w-full rounded-xl bg-[#202629] py-3.5 text-sm font-semibold text-white transition hover:bg-[#343B3E]"
+                className="mt-4 w-full rounded-xl bg-[#202629] py-3.5 text-sm font-semibold text-white transition hover:bg-[#343B3E]"
               >
                 Create Ambassador Account
               </button>

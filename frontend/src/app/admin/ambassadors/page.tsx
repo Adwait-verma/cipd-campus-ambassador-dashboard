@@ -1,7 +1,8 @@
 "use client";
-import { authFetch } from "@/lib/api";
+import { authFetch, LOGIN_PATH } from "@/lib/api";
 import Link from "next/link";
 import InstagramSyncMonitor from "@/components/InstagramSyncMonitor";
+import { PilotStageBadge, type PilotStage } from "@/components/TesterPilot";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type AmbassadorStatus = "ACTIVE" | "PENDING" | "SUSPENDED" | "LEFT";
@@ -16,6 +17,7 @@ type Ambassador = {
   college_name: string;
   graduation_year: number;
   status: AmbassadorStatus;
+  pilot_stage: PilotStage;
   platforms: string;
   total_reach: number;
   normalized_score: number | null;
@@ -50,7 +52,7 @@ export default function AdminAmbassadorsPage() {
       const storedUser = sessionStorage.getItem("cipd_user");
 
       if (!storedUser) {
-        window.location.replace("/login");
+        window.location.replace(LOGIN_PATH);
         return;
       }
 
@@ -58,7 +60,7 @@ export default function AdminAmbassadorsPage() {
         const user = JSON.parse(storedUser);
 
         if (user.role !== "ADMIN") {
-          window.location.replace("/login");
+          window.location.replace(LOGIN_PATH);
           return;
         }
 
@@ -403,6 +405,9 @@ export default function AdminAmbassadorsPage() {
                     >
                       {ambassador.status}
                     </span>
+                    <div className="mt-2" title="Instagram tester pilot stage">
+                      <PilotStageBadge stage={ambassador.pilot_stage} />
+                    </div>
                   </td>
 
                   <td className="px-6 py-5">

@@ -10,7 +10,7 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function openWindow(token, storage = new Map()) {
+function openWindow(token, storage = new Map(), basePath) {
   if (token) {
     storage.set("cipd_token", token);
     storage.set("cipd_user", JSON.stringify({ role: token }));
@@ -32,6 +32,7 @@ function openWindow(token, storage = new Map()) {
       return { status: context.responseStatus };
     },
     responseStatus: 200,
+    ...(basePath === undefined ? {} : { process: { env: { NEXT_PUBLIC_BASE_PATH: basePath } } }),
   });
   vm.runInContext(compiled, context);
   return { context, storage, requests, fetch: context.exports.authFetch };
@@ -85,4 +86,20 @@ test("hosted API requests stay on the portal and retain queries and authorizatio
   assert.equal(admin.requests[1].url, "/api/health");
   await admin.fetch("/api/admin/overview");
   assert.equal(admin.requests[2].url, "/api/admin/overview");
+});
+
+test("a portal mounted under /ambassador prefixes API requests and sign-in redirects", async () => {
+  const admin = openWindow("admin-test-token", new Map(), "/ambassador/");
+  await admin.fetch("http://127.0.0.1:8000/admin/ambassadors/export.csv");
+  assert.equal(admin.requests[0].url, "/ambassador/api/admin/ambassadors/export.csv");
+  await admin.fetch("/api/ambassador/dashboard-data/4");
+  assert.equal(admin.requests[1].url, "/ambassador/api/ambassador/dashboard-data/4");
+  assert.equal(admin.context.exports.withBasePath("/privacy#data-deletion"), "/ambassador/privacy#data-deletion");
+  assert.equal(admin.context.exports.withBasePath("https://example.org/x"), "https://example.org/x");
+  admin.context.responseStatus = 401;
+  await admin.fetch("/api/admin/overview");
+  assert.equal(admin.context.window.location.href, "/ambassador/login");
+  const fresh = openWindow(undefined, new Map(), "/ambassador");
+  await assert.rejects(fresh.fetch("/api/admin"), /No authentication token/);
+  assert.equal(fresh.context.window.location.href, "/ambassador/login");
 });

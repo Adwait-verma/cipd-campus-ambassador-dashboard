@@ -49,7 +49,7 @@ If the Instagram Business Login setup requires a separate data deletion or deaut
 2. Point `PUBLIC_FRONTEND_URL` and `FRONTEND_URL` to the mounted portal. With the current callback route, the expected public URI is `https://cipd.iiitd.ac.in/ambassador/api/ambassador/social-accounts/instagram/callback`. Verify it in the deployed build, then put the exact same value in `INSTAGRAM_REDIRECT_URI` and Meta.
 3. Back up the ambassador database and existing Caddyfile. Route the exact `/ambassador` path and `/ambassador/*` to the ambassador frontend on the current HTTPS site. Preserve the prefix for the Next.js build and preserve the existing site's routes. Validate the whole Caddy config before reloading and test both sites afterward. [Deployment and rollback](README.md) · [Next.js base path](https://nextjs.org/docs/app/api-reference/config/next-config-js/basePath) · [Caddy route handling](https://caddyserver.com/docs/caddyfile/directives/handle)
 
-The privacy and terms pages and the path-aware production build remain implementation work. The Docker preview on the server used an SSH tunnel and ngrok. Check which revision is running before assuming the latest commits are deployed.
+The privacy and terms pages and the path-aware production build are now implemented in this checkout (see **Implementation status** below). The Docker preview on the server used an SSH tunnel and ngrok. Check which revision is running before assuming the latest commits are deployed.
 
 ## Official mail and administration
 
@@ -80,3 +80,41 @@ ambassador account. Retain the existing Instagram integration values on the serv
 - Register one pilot ambassador. Confirm the welcome email, password reset, support details, WhatsApp invite, and the supplied username in the admin CSV.
 - Complete the manual tester invitation, acceptance, Instagram consent, test post and scoring. Check manual and hourly metrics refresh and that monthly reports wait for the required sync and rating updates.
 - Give the coding assistant this handoff and the current checkout. Ask it to compare the server and repository, implement the pending work under `/ambassador`, verify the production build before editing Caddy, and report local checks, deployed checks, and pending Meta or programme-owner steps separately.
+
+## Implementation status
+
+### Implemented in this checkout
+
+| Handoff item | Change |
+| --- | --- |
+| Portal under `/ambassador` | `frontend/next.config.ts` sets the Next.js `basePath` from `NEXT_PUBLIC_BASE_PATH`. The Docker build defaults it to `/ambassador` through `AMBASSADOR_BASE_PATH` in `deploy/.env`; local `npm run dev` stays at the root. `frontend/src/lib/api.ts` prefixes API calls and sign-in redirects. Plain `fetch`/`window.location` uses on the auth and dashboard pages were updated. The container health check follows the prefix. |
+| Instagram callback | The `/api` rewrite is served at `/ambassador/api/*`, so the callback is `https://cipd.iiitd.ac.in/ambassador/api/ambassador/social-accounts/instagram/callback`. Backend email, reset and OAuth return links append to `PUBLIC_FRONTEND_URL`/`FRONTEND_URL`, so set both to `https://cipd.iiitd.ac.in/ambassador`. |
+| Caddy route | `deploy/Caddyfile.example` now contains a path-scoped `handle` block for `/ambassador` and `/ambassador/*` to paste into the existing site block. |
+| Privacy, deletion and terms | Public pages `/ambassador/privacy` (with `#data-deletion`) and `/ambassador/terms`, no sign-in needed. They are linked from sign-in, registration and Help & Contact. The registration page states that registering accepts the terms. |
+| Tester pilot tracking | Migration `20261208_instagram_tester_pilot.sql` adds `tester_invited_at` and `tester_accepted_at`. On **Admin → Ambassadors → profile**, the **Instagram tester pilot** panel records Invited and Accepted. **Connected** (verified Instagram account) and **Metrics verified** (a submitted post with fetched metrics) are derived automatically. The stage is shown in the ambassador list and exported as **Instagram Pilot Stage** in the CSV, next to the supplied handle and the connected accounts. Changes are recorded in the Activity Log. |
+| Already present before this change | Username capture and the separate supplied/verified CSV fields, `deploy/configure_sender.py` for `ipd.cp@iiitd.ac.in`, and `deployment_finalize.py` for `CiPD ADMIN` and `cipd@iiitd.ac.in`. |
+
+### Local checks (passed)
+
+- Frontend: `npm run lint`; `node --test tests/auth-session.test.cjs tests/submission-progress.test.cjs` (14 tests, including base-path prefixing); `npm run build` both with `NEXT_PUBLIC_BASE_PATH=/ambassador` and at the root.
+- A standalone server built with the prefix returned the following. `/ambassador` → 307 to `/ambassador/login`. `/ambassador/login`, `/privacy`, `/terms` and `/register` → 200. Assets under `/ambassador/_next/...` → 200. `/login`, `/privacy` and `/ambassadors` → 404, so they stay with the main site. The rewrite maps `/ambassador/api/:path*` to the backend.
+- Backend: `python -m unittest discover -s tests` against a temporary PostgreSQL 18 database: 58 tests OK. This includes the OAuth baseline hash checks, fresh-database initialisation with the new migration, and a new tester-pilot test.
+
+### Deployed checks (not yet done; need server and Meta access)
+
+- Compare the server's running revision with team baseline `5507f1b` and with this checkout before upgrading.
+- Back up the database, `deploy/.env` and the Caddyfile. Update `deploy/.env` (section 3 of [README.md](README.md)), rebuild both images, run the `init` service to apply the migration, then validate and reload Caddy.
+- Open `https://cipd.iiitd.ac.in/` (main site, unchanged), `/ambassador/login`, `/ambassador/privacy#data-deletion` and `/ambassador/terms` while signed out.
+- Save the Privacy, Data deletion instructions and Terms URLs, plus the callback URL, in Meta. Replace the generic Facebook links.
+- Run the invited-account journey, the sender checks and the monthly-report check from **Acceptance** above.
+
+### Pending team decisions
+
+- Owner of the `cipd@iiitd.ac.in` deletion inbox, and the internal procedure for verification, removal or anonymisation, and backup expiry. The privacy page describes the process but deliberately gives no retention timeline.
+- Legal or college review of the privacy and terms text, or replacing it with applicable IIIT-Delhi pages. The text and its *Last updated* date are in `frontend/src/app/privacy/page.tsx`, `frontend/src/app/terms/page.tsx` and `frontend/src/components/PolicyLayout.tsx`.
+- Whether Instagram Business Login in the Meta app requires a separate deauthorize or data-deletion **callback** endpoint. None is implemented; the instructions URL covers the Basic settings field.
+- Google Workspace app password versus an IT-approved relay for `ipd.cp@iiitd.ac.in`.
+
+### Restoring the previous website route
+
+Restore the backed-up Caddyfile, or delete only the `@ambassador_portal` matcher and its `handle` block. Validate, then gracefully reload. The main site is unaffected by the ambassador containers. To return to the SSH-only preview, recreate the ambassador services without `compose.ambassador.edge.yml`.

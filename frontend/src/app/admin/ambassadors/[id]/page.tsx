@@ -1,7 +1,8 @@
 "use client";
-import { authFetch } from "@/lib/api";
+import { authFetch, LOGIN_PATH } from "@/lib/api";
 import MembershipControls from "@/components/MembershipControls";
 import InstagramSyncMonitor from "@/components/InstagramSyncMonitor";
+import TesterPilot, { type PilotStage } from "@/components/TesterPilot";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -18,6 +19,9 @@ type Ambassador = {
   college_name: string;
   graduation_year: number;
   status: AmbassadorStatus;
+  tester_invited_at: string | null;
+  tester_accepted_at: string | null;
+  pilot_stage: PilotStage;
 };
 
 type SocialAccount = {
@@ -132,7 +136,7 @@ export default function AmbassadorDetailPage() {
     const storedUser = sessionStorage.getItem("cipd_user");
 
     if (!storedUser) {
-      window.location.replace("/login");
+      window.location.replace(LOGIN_PATH);
       return;
     }
 
@@ -140,14 +144,14 @@ export default function AmbassadorDetailPage() {
       const user = JSON.parse(storedUser);
 
       if (user.role !== "ADMIN") {
-        window.location.replace("/login");
+        window.location.replace(LOGIN_PATH);
         return;
       }
 
       queueMicrotask(() => loadAmbassador());
     } catch {
       sessionStorage.removeItem("cipd_user");
-      window.location.replace("/login");
+      window.location.replace(LOGIN_PATH);
     }
   }, [loadAmbassador]);
 
@@ -320,6 +324,15 @@ export default function AmbassadorDetailPage() {
             : "This ambassador does not currently have a verified social account and is excluded from scoring and rankings."}
         </p>
       </section>
+
+      <TesterPilot
+        ambassadorId={ambassadorId}
+        handle={ambassador.declared_instagram_handle}
+        stage={ambassador.pilot_stage}
+        invitedAt={ambassador.tester_invited_at}
+        acceptedAt={ambassador.tester_accepted_at}
+        onUpdated={loadAmbassador}
+      />
 
       {message && (
         <section className="mb-6 rounded-xl border border-gray-200 bg-white p-4">
