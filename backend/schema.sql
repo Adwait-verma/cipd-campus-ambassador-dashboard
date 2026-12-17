@@ -18,10 +18,13 @@ CREATE TABLE ambassadors (
     college_name VARCHAR(150) NOT NULL,
     graduation_year INT NOT NULL,
     declared_instagram_handle VARCHAR(30),
+    instagram_connection_handle VARCHAR(30),
+    instagram_switch_allowed BOOLEAN NOT NULL DEFAULT FALSE,
     tester_invited_at TIMESTAMPTZ,
     tester_accepted_at TIMESTAMPTZ,
     status VARCHAR(20) DEFAULT 'ACTIVE',
-    left_at TIMESTAMPTZ
+    left_at TIMESTAMPTZ,
+    test_archived_at TIMESTAMPTZ
 );
 
 CREATE TABLE social_accounts (
@@ -38,12 +41,93 @@ CREATE TABLE social_accounts (
     UNIQUE (ambassador_id, platform)
 );
 
+CREATE OR REPLACE FUNCTION lock_instagram_profile_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM pg_advisory_xact_lock(826035);
+    RETURN NULL;
+END
+$$;
+
+CREATE OR REPLACE FUNCTION prevent_shared_active_instagram_profile() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    instagram_id TEXT;
+    profile_id INT;
+BEGIN
+    IF TG_TABLE_NAME='social_accounts' THEN
+        IF NEW.platform IS DISTINCT FROM 'INSTAGRAM' OR NEW.verified IS NOT TRUE THEN
+            RETURN NEW;
+        END IF;
+        instagram_id := NEW.platform_user_id;
+        profile_id := NEW.ambassador_id;
+    ELSE
+        IF NEW.status IS DISTINCT FROM 'ACTIVE' OR NEW.left_at IS NOT NULL THEN
+            RETURN NEW;
+        END IF;
+        profile_id := NEW.ambassador_id;
+        SELECT s.platform_user_id INTO instagram_id FROM social_accounts s
+        WHERE s.ambassador_id=profile_id AND s.platform='INSTAGRAM' AND s.verified;
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM social_accounts s JOIN ambassadors a USING(ambassador_id)
+        WHERE s.platform='INSTAGRAM' AND s.platform_user_id=instagram_id AND s.verified
+          AND s.ambassador_id<>profile_id AND a.status='ACTIVE' AND a.left_at IS NULL
+    ) THEN
+        RAISE EXCEPTION 'This Instagram account is already linked to an active ambassador profile.'
+            USING ERRCODE='23505', CONSTRAINT='one_active_instagram_profile';
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER serialize_instagram_connection BEFORE INSERT OR UPDATE OF
+    verified,platform,platform_user_id,ambassador_id ON social_accounts
+    FOR EACH STATEMENT EXECUTE FUNCTION lock_instagram_profile_change();
+CREATE TRIGGER serialize_ambassador_activation BEFORE UPDATE OF status,left_at ON ambassadors
+    FOR EACH STATEMENT EXECUTE FUNCTION lock_instagram_profile_change();
+CREATE TRIGGER verify_unique_instagram_connection BEFORE INSERT OR UPDATE OF
+    verified,platform,platform_user_id,ambassador_id ON social_accounts
+    FOR EACH ROW EXECUTE FUNCTION prevent_shared_active_instagram_profile();
+CREATE TRIGGER verify_unique_ambassador_activation BEFORE UPDATE OF status,left_at ON ambassadors
+    FOR EACH ROW EXECUTE FUNCTION prevent_shared_active_instagram_profile();
+
+
+CREATE OR REPLACE FUNCTION verify_declared_instagram_handle() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    expected_handle TEXT;
+BEGIN
+    IF NEW.platform IS DISTINCT FROM 'INSTAGRAM' OR NEW.verified IS NOT TRUE THEN
+        RETURN NEW;
+    END IF;
+    IF EXISTS (SELECT 1 FROM social_accounts s WHERE s.ambassador_id=NEW.ambassador_id
+        AND s.platform='INSTAGRAM' AND s.verified AND s.platform_user_id<>NEW.platform_user_id)
+    THEN
+        RAISE EXCEPTION 'Disconnect your current Instagram account before switching.'
+            USING ERRCODE='23514', CONSTRAINT='instagram_disconnect_before_switch';
+    END IF;
+    SELECT COALESCE(instagram_connection_handle, declared_instagram_handle) INTO expected_handle
+    FROM ambassadors WHERE ambassador_id=NEW.ambassador_id;
+    IF expected_handle IS NOT NULL AND lower(NEW.profile_handle) IS DISTINCT FROM lower(expected_handle)
+        AND NOT EXISTS (SELECT 1 FROM social_accounts s WHERE s.ambassador_id=NEW.ambassador_id
+            AND s.platform='INSTAGRAM' AND s.verified AND s.platform_user_id=NEW.platform_user_id)
+    THEN
+        RAISE EXCEPTION 'Use the Instagram username saved in your portal profile.'
+            USING ERRCODE='23514', CONSTRAINT='instagram_handle_matches_profile';
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER verify_instagram_username BEFORE INSERT OR UPDATE OF
+    verified,platform,platform_user_id,ambassador_id,profile_handle ON social_accounts
+    FOR EACH ROW EXECUTE FUNCTION verify_declared_instagram_handle();
+
 CREATE TABLE campaigns (
     campaign_id SERIAL PRIMARY KEY,
     title VARCHAR(200) NOT NULL,
     description TEXT,
     mandatory_hashtag VARCHAR(50),
     target_url TEXT,
+    creative_download_url TEXT,
     start_date DATE NOT NULL,
     end_date DATE NOT NULL,
     is_active BOOLEAN DEFAULT TRUE,
@@ -58,6 +142,7 @@ CREATE TABLE campaign_posts (
     platform VARCHAR(20) NOT NULL,
     post_url TEXT NOT NULL,
     platform_post_id VARCHAR(100) NOT NULL,
+    submitted_instagram_id VARCHAR(100),
     published_at TIMESTAMP WITH TIME ZONE,
     is_verified BOOLEAN DEFAULT FALSE
 );
@@ -87,7 +172,8 @@ CREATE TABLE metric_snapshots (
     shares_count INT DEFAULT 0,
     views_impressions INT DEFAULT 0,
     reach_count INT DEFAULT 0,
-    saves_count INT DEFAULT 0
+    saves_count INT DEFAULT 0,
+    closing_verification BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE TABLE ambassador_ratings (

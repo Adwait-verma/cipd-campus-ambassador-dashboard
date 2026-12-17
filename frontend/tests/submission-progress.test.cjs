@@ -29,7 +29,7 @@ test("an unverified post or missing snapshot waits for metric verification", () 
 test("verified metrics without a campaign rating await calculation", () => {
   const result = progress(verified);
   assert.equal(result.stage, 2);
-  assert.match(result.title, /awaiting rating calculation/);
+  assert.match(result.title, /awaiting ranking update/);
 });
 test("a rating calculated after verified metrics completes the workflow", () => {
   assert.equal(progress({ ...verified, rating_calculated_at: "2026-09-09T11:00:00Z" }).stage, 3);
@@ -41,7 +41,7 @@ test("new campaign metrics make an older rating await recalculation", () => {
     latest_campaign_metrics_at: "2026-09-09T12:00:00Z",
   });
   assert.equal(result.stage, 2);
-  assert.match(result.title, /recalculation/);
+  assert.match(result.title, /awaiting ranking update/);
 });
 test("a stored rating cannot bypass inactive ambassador eligibility", () => {
   const result = progress({ ...verified, ambassador_status: "PENDING", rating_calculated_at: "2026-09-09T11:00:00Z" });

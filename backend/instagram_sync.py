@@ -12,10 +12,25 @@ from zoneinfo import ZoneInfo
 import requests
 from fastapi import Depends, HTTPException
 from sqlalchemy import text
+from rankings import campaign_cutoff
 
 log = logging.getLogger(__name__)
 INDIA = ZoneInfo('Asia/Kolkata')
 SYSTEM = {'user_id': None, 'role': 'SYSTEM'}
+CLOSING_GRACE = timedelta(hours=24)
+
+
+def closing_targets(conn, campaign_id, cutoff):
+    return conn.execute(text("""SELECT cp.post_id,st.next_attempt_at FROM campaign_posts cp
+        JOIN ambassadors a USING(ambassador_id)
+        JOIN social_accounts s ON s.ambassador_id=a.ambassador_id AND s.platform='INSTAGRAM'
+        LEFT JOIN instagram_sync_state st USING(post_id)
+        WHERE cp.campaign_id=:id AND cp.platform='INSTAGRAM' AND cp.is_verified IS NOT TRUE
+          AND cp.published_at<:cutoff AND a.left_at IS NULL AND a.status='ACTIVE'
+          AND s.verified AND s.access_token IS NOT NULL
+          AND (cp.submitted_instagram_id IS NULL OR cp.submitted_instagram_id=s.platform_user_id)
+          AND st.status IS DISTINCT FROM 'REJECTED'
+        ORDER BY cp.published_at,cp.post_id"""), {'id': campaign_id, 'cutoff': cutoff}).mappings().all()
 
 
 def now():
@@ -60,6 +75,22 @@ class SyncDeferred(Exception):
         self.retry_at, self.status = retry_at, status
 
 
+class PostIneligible(SyncDeferred):
+    def __init__(self, message):
+        super().__init__(message, now() + timedelta(days=365), 'REJECTED')
+
+
+def instagram_publish_date(media):
+    try:
+        published = datetime.fromisoformat(media['timestamp'])
+        if published.utcoffset() is None:
+            raise ValueError('Missing timezone')
+    except (KeyError, TypeError, ValueError):
+        raise SyncDeferred('Instagram did not return a valid publish time. Try again later.',
+                           now() + timedelta(minutes=15), 'FAILED') from None
+    return published.astimezone(INDIA).date()
+
+
 class InstagramSync:
     def __init__(self, api):
         self.api = api
@@ -71,7 +102,7 @@ class InstagramSync:
 
     @property
     def interval(self):
-        return positive_setting('INSTAGRAM_SYNC_INTERVAL_MINUTES', 60, 15)
+        return positive_setting('INSTAGRAM_SYNC_INTERVAL_MINUTES', 1440, 15)
 
     def pause(self, scope, seconds, reason, usage=None):
         until = now() + timedelta(seconds=max(60, seconds))
@@ -145,7 +176,10 @@ class InstagramSync:
                 JOIN social_accounts s ON s.ambassador_id=a.ambassador_id AND s.platform='INSTAGRAM'
                 WHERE cp.platform='INSTAGRAM' AND a.left_at IS NULL AND a.status='ACTIVE'
                   AND s.verified AND s.access_token IS NOT NULL
+                  AND (cp.submitted_instagram_id IS NULL OR cp.submitted_instagram_id=s.platform_user_id)
                   AND c.finalized_at IS NULL AND c.is_active
+                  AND NOT EXISTS (SELECT 1 FROM instagram_sync_state st
+                      WHERE st.post_id=cp.post_id AND st.status='REJECTED')
                   AND c.end_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::DATE
                   AND (:campaign IS NULL OR cp.campaign_id=CAST(:campaign AS INT))
                   AND (:ambassador IS NULL OR cp.ambassador_id=CAST(:ambassador AS INT))
@@ -155,16 +189,27 @@ class InstagramSync:
                            AND CURRENT_DATE BETWEEN c.start_date AND c.end_date))
                 ORDER BY cp.campaign_id,cp.post_id"""), {'campaign': campaign_id, 'month': month, 'ambassador':ambassador_id}).mappings().all()
 
-    def sync_post(self, post_id, force=False, deadline=None, manual=False):
+    def sync_post(self, post_id, force=False, deadline=None, manual=False, closing=False):
         timestamp = now()
         with self.engine.begin() as conn:
-            post = conn.execute(text("""SELECT cp.*,a.left_at,c.end_date,c.finalized_at FROM campaign_posts cp
+            post = conn.execute(text("""SELECT cp.*,a.left_at,c.start_date,c.end_date,c.finalized_at FROM campaign_posts cp
                 JOIN ambassadors a USING(ambassador_id) JOIN campaigns c USING(campaign_id)
                 WHERE cp.post_id=:id"""), {'id': post_id}).mappings().first()
             if not post or post['platform'] != 'INSTAGRAM' or post['left_at']:
                 raise HTTPException(400, 'A current ambassador Instagram submission is required.')
-            if post['finalized_at'] or post['end_date'] < now().astimezone(INDIA).date():
+            cutoff = datetime.combine(post['end_date'] + timedelta(days=1), datetime.min.time(), INDIA)
+            closing_allowed = (
+                closing and cutoff <= timestamp < cutoff + CLOSING_GRACE
+                and not post['is_verified'] and post['published_at'] is not None
+                and post['published_at'] < cutoff
+            )
+            if post['finalized_at'] or (timestamp >= cutoff and not closing_allowed):
                 raise HTTPException(409, 'Campaign has ended; its ranking and stored metrics are fixed.')
+            if post['submitted_instagram_id'] and not conn.execute(text("""SELECT EXISTS (
+                SELECT 1 FROM social_accounts WHERE ambassador_id=:id AND platform='INSTAGRAM'
+                AND verified AND platform_user_id=:instagram_id)"""),
+                {'id':post['ambassador_id'],'instagram_id':post['submitted_instagram_id']}).scalar():
+                raise HTTPException(409, 'Reconnect the Instagram account used for this submission to refresh it.')
             # Manual requests bypass only the post's ordinary retry delay.
             # The lease and reserve_call() still enforce concurrency/API limits.
             state = conn.execute(text("""INSERT INTO instagram_sync_state(post_id,last_attempt_at,lease_until,status)
@@ -185,11 +230,21 @@ class InstagramSync:
                     raise SyncDeferred('Batch time budget reached; retry scheduled.', now()+timedelta(minutes=1))
                 return self.get(post['ambassador_id'], url, **kwargs)
             with self.engine.begin() as conn:
+                instagram_id = conn.execute(text("""SELECT platform_user_id FROM social_accounts
+                    WHERE ambassador_id=:id AND platform='INSTAGRAM' AND verified FOR UPDATE"""),
+                    {'id':post['ambassador_id']}).scalar()
+                if post['submitted_instagram_id'] and post['submitted_instagram_id'] != instagram_id:
+                    raise SyncDeferred('The Instagram connection changed. Reconnect the account used for this submission.',
+                                       now()+timedelta(minutes=15))
                 token = self.api.get_valid_instagram_token(post['ambassador_id'], conn, http_get=getter)
                 media_id = post['platform_post_id'] or ''
-                if not media_id.isdigit():
+                # A submission can supply its own ID. Only reuse IDs from verified posts.
+                if not post['is_verified'] or not media_id.isdigit():
                     media_id = self.api.resolve_instagram_media_id(token, post['post_url'], http_get=getter)
-            media = getter(f'https://graph.instagram.com/{media_id}', params={'fields':'like_count,comments_count','access_token':token}, timeout=15).json()
+            media = getter(f'https://graph.instagram.com/{media_id}', params={'fields':'like_count,comments_count,timestamp','access_token':token}, timeout=15).json()
+            publish_date = instagram_publish_date(media)
+            if not post['start_date'] <= publish_date <= post['end_date']:
+                raise PostIneligible('This post was published outside the campaign dates (India time).')
             insights = getter(f'https://graph.instagram.com/{media_id}/insights', params={'metric':'reach,views,saved,shares','access_token':token}, timeout=15).json()
             values = {}
             for item in insights.get('data', []):
@@ -204,26 +259,51 @@ class InstagramSync:
                            saves_count=values['saved'], reach_count=values['reach'], views_impressions=values['views'])
             with self.engine.begin() as conn:
                 conn.execute(text('SELECT pg_advisory_xact_lock(826033,:id)'), {'id':post['campaign_id']})
-                closed = conn.execute(text("""SELECT finalized_at IS NOT NULL OR end_date<
-                    (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::DATE FROM campaigns WHERE campaign_id=:id"""), {'id':post['campaign_id']}).scalar()
-                if closed:
+                campaign = conn.execute(text("""SELECT start_date,end_date,finalized_at FROM campaigns
+                    WHERE campaign_id=:id FOR UPDATE"""), {'id':post['campaign_id']}).mappings().one()
+                current_cutoff = campaign_cutoff(campaign)
+                saving_closing = (closing_allowed and current_cutoff == cutoff
+                                  and now() < cutoff + CLOSING_GRACE)
+                if campaign['finalized_at'] or (now() >= current_cutoff and not saving_closing):
                     raise SyncDeferred('Campaign has ended; previous metrics and ranking are retained.', now()+timedelta(days=365), 'DISABLED')
+                if not campaign['start_date'] <= publish_date <= campaign['end_date']:
+                    raise PostIneligible('This post was published outside the campaign dates (India time).')
+                current_instagram_id = conn.execute(text("""SELECT platform_user_id FROM social_accounts
+                    WHERE ambassador_id=:id AND platform='INSTAGRAM' AND verified FOR SHARE"""),
+                    {'id':post['ambassador_id']}).scalar()
+                if not instagram_id or current_instagram_id != instagram_id:
+                    raise SyncDeferred('The Instagram connection changed. Retry with the original account.',
+                                       now()+timedelta(minutes=15))
+                # Serialize by the Instagram media ID across campaigns. Unverified
+                # submissions cannot reserve somebody else's post.
+                conn.execute(text("SELECT pg_advisory_xact_lock(826034, hashtext(:media))"), {'media': media_id})
+                credited_post = conn.execute(text("""SELECT cp.post_id FROM campaign_posts cp
+                    JOIN campaigns c USING(campaign_id)
+                    WHERE cp.platform='INSTAGRAM' AND cp.platform_post_id=:media AND cp.is_verified
+                    ORDER BY (c.finalized_at IS NOT NULL) DESC, cp.post_id ASC LIMIT 1"""),
+                    {'media': media_id}).scalar()
+                if credited_post is not None and credited_post != post_id:
+                    raise PostIneligible('This Instagram post already counts toward another submission.')
                 # Recheck exit after network calls, before saving/verification.
                 active = conn.execute(text('SELECT left_at FROM ambassadors WHERE ambassador_id=:id FOR UPDATE'), {'id':post['ambassador_id']}).scalar()
                 if active:
                     raise SyncDeferred('Ambassador left the programme; sync stopped.', timestamp+timedelta(days=365), 'DISABLED')
                 previous = conn.execute(text('SELECT * FROM metric_snapshots WHERE post_id=:id ORDER BY fetched_at DESC,snapshot_id DESC LIMIT 1'), {'id':post_id}).mappings().first()
                 changed = not post['is_verified'] or not previous or any(previous[k] != v for k,v in metrics.items())
-                params = dict(metrics, post=post_id, day=timestamp.astimezone(INDIA).date())
+                params = dict(metrics, post=post_id, day=timestamp.astimezone(INDIA).date(),
+                              closing=saving_closing)
                 snapshot = previous
                 if changed:
-                    snapshot = conn.execute(text("""INSERT INTO metric_snapshots(post_id,sync_day,likes_count,comments_count,shares_count,saves_count,reach_count,views_impressions)
-                    VALUES(:post,:day,:likes_count,:comments_count,:shares_count,:saves_count,:reach_count,:views_impressions)
+                    snapshot = conn.execute(text("""INSERT INTO metric_snapshots(post_id,sync_day,likes_count,comments_count,shares_count,saves_count,reach_count,views_impressions,closing_verification)
+                    VALUES(:post,:day,:likes_count,:comments_count,:shares_count,:saves_count,:reach_count,:views_impressions,:closing)
                     ON CONFLICT(post_id,sync_day) DO UPDATE SET fetched_at=CURRENT_TIMESTAMP,
                     likes_count=EXCLUDED.likes_count,comments_count=EXCLUDED.comments_count,shares_count=EXCLUDED.shares_count,
-                    saves_count=EXCLUDED.saves_count,reach_count=EXCLUDED.reach_count,views_impressions=EXCLUDED.views_impressions
+                    saves_count=EXCLUDED.saves_count,reach_count=EXCLUDED.reach_count,views_impressions=EXCLUDED.views_impressions,
+                    closing_verification=EXCLUDED.closing_verification
                     RETURNING *"""), params).mappings().one()
-                conn.execute(text('UPDATE campaign_posts SET platform_post_id=:media,is_verified=TRUE WHERE post_id=:id'), {'media':media_id,'id':post_id})
+                conn.execute(text("""UPDATE campaign_posts SET platform_post_id=:media,is_verified=TRUE,
+                    submitted_instagram_id=COALESCE(submitted_instagram_id,:instagram_id) WHERE post_id=:id"""),
+                    {'media':media_id,'id':post_id,'instagram_id':instagram_id})
                 conn.execute(text("""UPDATE instagram_sync_state SET status='SUCCESS',last_success_at=:now,
                     next_attempt_at=:next,lease_until=NULL,failure_count=0,last_error=NULL WHERE post_id=:id"""),
                     {'id':post_id,'now':now(),'next':now()+timedelta(minutes=self.interval,seconds=random.randint(0,60))})
@@ -237,9 +317,22 @@ class InstagramSync:
                 retry = now()+timedelta(minutes=min(360, 5 * 2 ** min(state.failure_count,6)))
                 status = 'FAILED'
             with self.engine.begin() as conn:
+                if isinstance(exc, PostIneligible) and post['is_verified']:
+                    conn.execute(text('SELECT pg_advisory_xact_lock(826033,:id)'), {'id':post['campaign_id']})
+                    revoked = conn.execute(text("""UPDATE campaign_posts cp SET is_verified=FALSE FROM campaigns c
+                        WHERE cp.post_id=:id AND cp.campaign_id=c.campaign_id AND c.finalized_at IS NULL
+                          AND c.end_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::DATE
+                        RETURNING cp.campaign_id,cp.ambassador_id"""), {'id': post_id}).mappings().first()
+                    if revoked:
+                        conn.execute(text("""DELETE FROM ambassador_ratings
+                            WHERE campaign_id=:campaign_id AND ambassador_id=:ambassador_id"""), dict(revoked))
                 conn.execute(text("""UPDATE instagram_sync_state SET status=:status,last_error=:reason,
                     next_attempt_at=:retry,lease_until=NULL,failure_count=failure_count+1 WHERE post_id=:id"""),
                     {'id':post_id,'status':status,'reason':reason,'retry':retry})
+            if isinstance(exc, PostIneligible):
+                if post['is_verified']:
+                    self.recalculate(post['campaign_id'])
+                raise HTTPException(422, reason) from None
             raise HTTPException(503, reason) from None
 
     def refresh_campaign(self, campaign_id, since=None, budget=None, deadline=None):
@@ -258,8 +351,9 @@ class InstagramSync:
                 budget[0] -= 1
             try:
                 self.sync_post(row['post_id'], force=True, deadline=deadline)
-            except HTTPException:
-                complete = False
+            except HTTPException as exc:
+                if exc.status_code != 422:
+                    complete = False
         return complete
 
     def recalculate(self, campaign_id):
@@ -270,15 +364,15 @@ class InstagramSync:
                 raise
 
     def run_tick(self):
-        self.finalize_due()
         if self.manual_jobs:
             self.manual_jobs.process()
-        if os.getenv('INSTAGRAM_SYNC_ENABLED','true').lower() != 'true':
-            return
         with self.engine.connect() as lock:
             if not lock.execute(text('SELECT pg_try_advisory_lock(826032)')).scalar():
                 return
             try:
+                self.finalize_due()
+                if os.getenv('INSTAGRAM_SYNC_ENABLED','true').lower() != 'true':
+                    return
                 changed = set()
                 processed = 0
                 deadline = time.monotonic()+45
@@ -322,6 +416,18 @@ class InstagramSync:
             run = conn.execute(text('SELECT * FROM monthly_sync_runs WHERE report_month=:month'), {'month':month}).mappings().one()
         if run['status'] == 'READY':
             return
+            awaiting_final_verification = conn.execute(text("""SELECT EXISTS(
+                SELECT 1 FROM campaigns c JOIN campaign_posts cp USING(campaign_id)
+                WHERE c.finalized_at IS NULL
+                  AND c.end_date<(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::DATE
+                  AND cp.published_at >= CAST(:month AS DATE)
+                  AND cp.published_at < CAST(:month AS DATE)+INTERVAL '1 month'
+            )"""), {'month': month}).scalar()
+            if awaiting_final_verification:
+                conn.execute(text("""UPDATE monthly_sync_runs SET
+                    last_error='Waiting for campaigns to finish final verification.'
+                    WHERE report_month=:month"""), {'month': month})
+                return
         complete = True
         budget = [positive_setting('INSTAGRAM_SYNC_BATCH_SIZE',20)]
         deadline = time.monotonic()+45
@@ -350,10 +456,26 @@ class InstagramSync:
 
     def finalize_due(self):
         with self.engine.connect() as conn:
-            campaigns = conn.execute(text("""SELECT campaign_id FROM campaigns WHERE finalized_at IS NULL
-                AND end_date<(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::DATE ORDER BY end_date,campaign_id LIMIT 20""")).scalars().all()
+            campaigns = conn.execute(text("""SELECT campaign_id,end_date FROM campaigns WHERE finalized_at IS NULL
+                AND end_date<(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::DATE ORDER BY end_date,campaign_id LIMIT 20""")).all()
+        deadline = time.monotonic() + 45
+        budget = positive_setting('INSTAGRAM_SYNC_BATCH_SIZE',20)
         for campaign in campaigns:
-            self.recalculate(campaign)
+            cutoff = campaign_cutoff(campaign)
+            if now() < cutoff + CLOSING_GRACE:
+                with self.engine.connect() as conn:
+                    pending = closing_targets(conn, campaign.campaign_id, cutoff)
+                for post in pending:
+                    if budget <= 0 or time.monotonic() >= deadline:
+                        break
+                    if post['next_attempt_at'] and post['next_attempt_at'] > now():
+                        continue
+                    budget -= 1
+                    try:
+                        self.sync_post(post['post_id'], closing=True, deadline=deadline)
+                    except HTTPException:
+                        continue
+            self.recalculate(campaign.campaign_id)
 
     def finalize_for_member(self, user_id):
         # Preserve an ended result before disconnecting, leaving or rejoining can

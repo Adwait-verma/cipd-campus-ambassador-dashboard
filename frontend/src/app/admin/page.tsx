@@ -285,8 +285,7 @@ export default function AdminOverviewPage() {
 
           <p className="mt-2 max-w-3xl text-sm leading-6 text-gray-500">
             Monitor registrations, verified ambassadors,
-            campaign activity, engagement and award
-            readiness.
+            campaign activity, engagement and rankings.
           </p>
         </div>
 
@@ -308,8 +307,7 @@ export default function AdminOverviewPage() {
           Registered users are counted as active Campus
           Ambassadors only after at least one supported
           social account is connected and verified. Pending
-          users are excluded from normalization, rankings and
-          star allocation.
+          users are excluded from campaign scoring and rankings.
         </p>
       </section>
 

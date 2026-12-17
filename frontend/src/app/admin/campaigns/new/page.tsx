@@ -23,6 +23,7 @@ export default function CreateCampaignPage() {
     endDate: "",
     hashtag: "",
     officialUrl: "",
+    creativeDownloadUrl: "",
     status: "ACTIVE",
   });
 
@@ -41,6 +42,7 @@ export default function CreateCampaignPage() {
       description: form.description.trim() || null,
       mandatory_hashtag: form.hashtag.trim() || null,
       target_url: form.officialUrl.trim() || null,
+      creative_download_url: form.creativeDownloadUrl.trim() || null,
       start_date: form.startDate,
       end_date: form.endDate,
       is_active: form.status === "ACTIVE",
@@ -254,6 +256,18 @@ export default function CreateCampaignPage() {
               placeholder="https://cipd.iiitd.ac.in/"
               className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-[#9383D8]"
             />
+          </div>
+          <div className="md:col-span-2">
+            <label htmlFor="creative-download-url" className="text-xs font-semibold uppercase tracking-wider text-gray-600">
+              Google Drive link for approved content to post
+            </label>
+            <input id="creative-download-url" type="url"
+              value={form.creativeDownloadUrl}
+              onChange={(event) => updateField("creativeDownloadUrl", event.target.value)}
+              placeholder="https://drive.google.com/…"
+              className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-[#9383D8]"
+            />
+            <p className="mt-2 text-xs text-gray-600">Put the approved photos or videos and caption in Drive. Set sharing to “Anyone with the link” and “Viewer”, with downloading available. Use the official campaign URL as the reference post.</p>
           </div>
         </div>
 

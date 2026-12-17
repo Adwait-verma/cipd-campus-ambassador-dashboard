@@ -7,7 +7,7 @@ import sys
 import unittest
 import uuid
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -22,6 +22,7 @@ import main
 import notifications
 from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 from workflows import CampaignUpdate, GroupNotice, activity_page, ensure_member
 from rankings import ranking_page
 from service_adapters import ServiceAPI
@@ -99,6 +100,12 @@ class WorkflowTests(unittest.TestCase):
         exported = next(r for r in rows if r['Email']=='new-ambassador@example.org')
         self.assertEqual(exported['Instagram Handle (Provided)'], 'campus.test_01')
         self.assertEqual(exported['Connected Instagram Accounts'], '')
+        handles = main.export_admin_ambassadors_csv(self.admin, invite_queue=True)
+        self.assertEqual(list(csv.reader(io.StringIO(handles.body.decode()))),
+                         [['Instagram Handle'], ['campus.test_01']])
+        main.update_ambassador_tester_pilot(row['ambassador_id'], main.TesterPilotUpdate(invited=True, accepted=False), self.admin)
+        handles = main.export_admin_ambassadors_csv(self.admin, invite_queue=True)
+        self.assertEqual(list(csv.reader(io.StringIO(handles.body.decode()))), [['Instagram Handle']])
         profile = main.get_ambassador_profile(result['user_id'], {'user_id':result['user_id'],'role':'AMBASSADOR'})
         self.assertEqual(profile['profile']['declared_instagram_handle'], 'campus.test_01')
 
@@ -169,20 +176,67 @@ class WorkflowTests(unittest.TestCase):
             self.conn.execute(text("""INSERT INTO campaign_posts(campaign_id,ambassador_id,platform,post_url,platform_post_id,published_at)
                 VALUES(:campaign,1,'INSTAGRAM',:url,:media,:published)"""),
                 {'campaign': campaign, 'url': f'https://instagram.com/p/test{index}', 'media': str(123+index), 'published': month or date.today()})
+        def resolve_fixture_media(token, url, http_get=None):
+            return self.conn.execute(text("SELECT platform_post_id FROM campaign_posts WHERE post_url=:url"),
+                                     {'url': url}).scalar_one()
+
+        ownership = patch.object(ServiceAPI, 'resolve_instagram_media_id', side_effect=resolve_fixture_media)
+        ownership.start()
+        self.patches.append(ownership)
         return campaign
 
     @staticmethod
-    def instagram_responses(reach=100, incomplete=False):
+    def instagram_responses(reach=100, incomplete=False, published=None):
         def response(payload):
             return SimpleNamespace(status_code=200, ok=True, headers={}, json=lambda: payload)
         metrics = {'reach': reach, 'views': 200, 'saved': 2, 'shares': 3}
         if incomplete:
             del metrics['views']
-        return [response({'like_count': 10, 'comments_count': 1}), response({'data': [
+        published = published or datetime.now(timezone.utc)
+        return [response({'like_count': 10, 'comments_count': 1, 'timestamp': published.isoformat()}), response({'data': [
             {'name': name, 'values': [{'value': value}]} for name, value in metrics.items()]})]
+
+    def test_instagram_post_cannot_score_twice_with_different_urls(self):
+        self.instagram_fixture()
+        other_campaign = self.conn.execute(text("""INSERT INTO campaigns(title,start_date,end_date,is_active)
+            VALUES('Another campaign',CURRENT_DATE-1,CURRENT_DATE+1,TRUE) RETURNING campaign_id""")).scalar_one()
+        self.conn.execute(text("""INSERT INTO campaign_posts(campaign_id,ambassador_id,platform,post_url,platform_post_id)
+            VALUES(:campaign,1,'INSTAGRAM','https://instagram.com/p/test0/?utm_source=copy','123')"""), {'campaign': other_campaign})
+        with patch('instagram_sync.time.sleep'), patch('instagram_sync.requests.get',
+                side_effect=self.instagram_responses() + self.instagram_responses()):
+            main.instagram_sync.sync_post(1, manual=True)
+            with self.assertRaises(HTTPException) as error:
+                main.instagram_sync.sync_post(2, manual=True)
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertIn('already counts', error.exception.detail)
+        self.assertEqual(self.conn.execute(text('SELECT post_id FROM metric_snapshots')).scalars().all(), [1])
+
+    def test_instagram_publish_time_not_submission_time_controls_eligibility(self):
+        self.instagram_fixture()
+        published = datetime.now(timezone.utc) - timedelta(days=61)
+        with patch('instagram_sync.time.sleep'), patch('instagram_sync.requests.get',
+                side_effect=self.instagram_responses(published=published)) as getter:
+            with self.assertRaises(HTTPException) as error:
+                main.instagram_sync.sync_post(1, manual=True)
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertIn('outside the campaign dates', error.exception.detail)
+        self.assertEqual(getter.call_count, 1)
+        self.assertEqual(self.conn.execute(text('SELECT count(*) FROM metric_snapshots')).scalar_one(), 0)
+
+    def test_unverified_post_cannot_bypass_ownership_with_numeric_media_id(self):
+        self.instagram_fixture()
+        with patch.object(ServiceAPI, 'resolve_instagram_media_id',
+                side_effect=HTTPException(404, 'Post is not on the connected account')) as resolver:
+            with patch('instagram_sync.requests.get') as getter:
+                with self.assertRaises(HTTPException):
+                    main.instagram_sync.sync_post(1, manual=True)
+        resolver.assert_called_once()
+        getter.assert_not_called()
+        self.assertEqual(self.conn.execute(text('SELECT count(*) FROM metric_snapshots')).scalar_one(), 0)
 
     def test_instagram_oauth_requests_insights_and_preserves_token_exchange(self):
         self.instagram_fixture()
+        self.conn.execute(text("UPDATE social_accounts SET verified=FALSE WHERE ambassador_id=1"))
         user = {'user_id':4,'role':'AMBASSADOR'}
         config = dict(INSTAGRAM_APP_ID='test-app',INSTAGRAM_APP_SECRET='test-secret',
                       INSTAGRAM_REDIRECT_URI='https://test.ngrok-free.app/ambassador/social-accounts/instagram/callback')
@@ -483,7 +537,7 @@ class WorkflowTests(unittest.TestCase):
         month = notifications.previous_month()
         self.conn.execute(text("""INSERT INTO email_outbox(user_id,kind,report_month,subject,body)
             VALUES(4,'MONTHLY_REPORT',:month,'Report','Not refreshed')"""), {'month':month})
-        with patch.dict(os.environ, {'EMAIL_DELIVERY_ENABLED':'true','SMTP_HOST':'test.example.org','SMTP_FROM':'test@example.org','SMTP_USERNAME':'','EMAIL_AUTOSEND_AFTER':''}), patch('notifications.smtplib.SMTP') as smtp:
+        with patch.dict(os.environ, {'EMAIL_DELIVERY_ENABLED':'true','SMTP_HOST':'test.example.org','SMTP_FROM':'cipd.ambassadors@gmail.com','SMTP_USERNAME':'cipd.ambassadors@gmail.com','SMTP_PASSWORD':'test-only-password','EMAIL_AUTOSEND_AFTER':''}), patch('notifications.smtplib.SMTP') as smtp:
             self.assertEqual(notifications.deliver_pending(main.engine)['sent'], 0)
             smtp.assert_not_called()
 
@@ -540,14 +594,89 @@ class WorkflowTests(unittest.TestCase):
         main._calculate_campaign_ratings(campaign,self.admin)
         self.assertEqual(ranking_page(main.engine,campaign,user_id=4)['own_result']['total_reach'],100)
         self.assertEqual(self.conn.execute(text('SELECT COUNT(*) FROM campaign_ranking_snapshots')).scalar(),1)
+        self.conn.execute(text("UPDATE ambassadors SET test_archived_at=CURRENT_TIMESTAMP WHERE ambassador_id=1"))
+        self.assertEqual(ranking_page(main.engine, campaign)['total_ranked'], 0)
+        campaigns = main.get_admin_campaigns(self.admin)['campaigns']
+        self.assertEqual(next(row for row in campaigns if row['campaign_id'] == campaign)['submissions'], 0)
+        self.assertEqual(self.conn.execute(text('SELECT COUNT(*) FROM campaign_ranking_snapshots')).scalar(), 1)
+        self.assertEqual(self.conn.execute(text('SELECT COUNT(*) FROM metric_snapshots WHERE post_id=1')).scalar(), 2)
 
     def test_ended_campaign_with_missing_data_has_no_zero_award(self):
         campaign = self.instagram_fixture()
-        self.conn.execute(text("UPDATE campaigns SET end_date=CURRENT_DATE-INTERVAL '1 day' WHERE campaign_id=:id"), {'id':campaign})
+        self.conn.execute(text("UPDATE campaigns SET end_date=CURRENT_DATE-INTERVAL '2 days' WHERE campaign_id=:id"), {'id':campaign})
         main.instagram_sync.finalize_due()
         result = ranking_page(main.engine,campaign)
         self.assertIsNotNone(result['campaign']['finalized_at'])
         self.assertEqual(result['leaderboard'],[])
+
+    def test_timely_pending_post_gets_final_verification_before_ranking_freezes(self):
+        campaign = self.instagram_fixture()
+        self.conn.execute(text("UPDATE campaigns SET end_date=CURRENT_DATE-1 WHERE campaign_id=:id"), {'id':campaign})
+        self.conn.execute(text("UPDATE campaign_posts SET published_at=CURRENT_TIMESTAMP-INTERVAL '1 day' WHERE campaign_id=:id"), {'id':campaign})
+        with self.assertRaises(HTTPException) as pending:
+            main._calculate_campaign_ratings(campaign, self.admin)
+        self.assertIn('Final verification', pending.exception.detail)
+        with patch('instagram_sync.time.sleep'), patch('instagram_sync.requests.get',
+                side_effect=self.instagram_responses(reach=312, published=datetime.now(timezone.utc) - timedelta(days=1))):
+            main.instagram_sync.finalize_due()
+        result = ranking_page(main.engine, campaign, user_id=4)
+        self.assertIsNotNone(result['campaign']['finalized_at'])
+        self.assertEqual(result['own_result']['total_reach'], 312)
+        report_month = (date.today() - timedelta(days=1)).replace(day=1)
+        report = next(row for row in notifications.monthly_metrics(self.conn, report_month)
+                      if row['user_id'] == 4)
+        self.assertEqual(report['reach'], 312)
+
+    def test_campaign_exposes_the_approved_google_drive_folder(self):
+        link = 'https://drive.google.com/drive/folders/approved-materials'
+        data = main.CampaignCreateRequest(
+            title='Campaign with approved materials', start_date=date.today(), end_date=date.today(),
+            creative_download_url=link,
+        )
+        preview = main.preview_admin_campaign(data, self.admin)
+        self.assertIn('2. Publish the approved content from the Google Drive link shared in the campaign brief',
+                      preview['body'])
+        self.assertIn(f'Download campaign materials: {link}', preview['body'])
+        result = main.create_admin_campaign(data, BackgroundTasks(), self.admin)
+        campaign = result['campaign']['campaign_id']
+        member = {'user_id': 4, 'role': 'AMBASSADOR'}
+        detail = main.get_campaign_detail(campaign, member)
+        self.assertEqual(detail['campaign']['creative_download_url'], link)
+
+    def test_one_active_ambassador_profile_per_verified_instagram_account(self):
+        self.instagram_fixture()
+        insert = text("""INSERT INTO social_accounts(ambassador_id,platform,platform_user_id,profile_handle,verified)
+            VALUES(2,'INSTAGRAM','account1','same-account',TRUE)""")
+        with self.assertRaises(IntegrityError):
+            with self.conn.begin_nested():
+                self.conn.execute(insert)
+        self.conn.execute(text("UPDATE ambassadors SET status='LEFT',left_at=CURRENT_TIMESTAMP WHERE ambassador_id=1"))
+        self.conn.execute(insert)
+        with self.assertRaises(HTTPException) as error:
+            self.endpoint('/admin/ambassadors/{ambassador_id}/reinstate')(1, self.admin)
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertEqual(self.conn.execute(text("SELECT status FROM ambassadors WHERE ambassador_id=1")).scalar_one(), 'LEFT')
+
+    def test_instagram_handle_matches_registration_and_changes_after_disconnect(self):
+        from workflows import InstagramHandleUpdate
+
+        member = {'user_id':4,'role':'AMBASSADOR'}
+        self.conn.execute(text("UPDATE ambassadors SET declared_instagram_handle='original' WHERE ambassador_id=1"))
+        update = self.endpoint('/ambassador/instagram/handle', 'PUT')
+        with self.assertRaises(HTTPException):
+            update(InstagramHandleUpdate(handle='alternative'), member)
+        connect = text("""INSERT INTO social_accounts
+            (ambassador_id,platform,platform_user_id,profile_handle,verified)
+            VALUES(1,'INSTAGRAM',:instagram_id,:handle,TRUE)""")
+        with self.assertRaises(IntegrityError):
+            with self.conn.begin_nested():
+                self.conn.execute(connect, {'instagram_id':'account-two','handle':'alternative'})
+        self.conn.execute(connect, {'instagram_id':'account-one','handle':'Original'})
+        main.disconnect_social_account(4, 'INSTAGRAM', member)
+        result = update(InstagramHandleUpdate(handle='@Alternative'), member)
+        self.assertEqual(result['instagram_handle'], 'alternative')
+        self.conn.execute(connect, {'instagram_id':'account-two','handle':'alternative'})
+        self.assertEqual(self.conn.execute(text("SELECT declared_instagram_handle FROM ambassadors WHERE ambassador_id=1")).scalar_one(), 'original')
 
     def test_manual_ranking_waits_when_refresh_fails(self):
         with patch.object(main.instagram_sync, 'refresh_campaign', return_value=False), patch.object(main, '_calculate_campaign_ratings') as calculate:
@@ -622,7 +751,7 @@ class WorkflowTests(unittest.TestCase):
         notifications.queue_welcome_email(self.conn, 4, 'Current', None)
         notifications.queue_welcome_email(self.conn, 5, 'Departed', None)
         self.conn.execute(text("UPDATE ambassadors SET status='LEFT',left_at=CURRENT_TIMESTAMP WHERE user_id=5"))
-        with patch.dict(os.environ, {'EMAIL_DELIVERY_ENABLED':'true','SMTP_HOST':'test.example.org','SMTP_FROM':'test@example.org','SMTP_USERNAME':'','EMAIL_AUTOSEND_AFTER':''}), patch('notifications.smtplib.SMTP') as smtp:
+        with patch.dict(os.environ, {'EMAIL_DELIVERY_ENABLED':'true','SMTP_HOST':'test.example.org','SMTP_FROM':'cipd.ambassadors@gmail.com','SMTP_USERNAME':'cipd.ambassadors@gmail.com','SMTP_PASSWORD':'test-only-password','EMAIL_AUTOSEND_AFTER':''}), patch('notifications.smtplib.SMTP') as smtp:
             result = notifications.deliver_pending(main.engine)
         self.assertEqual(result['sent'], 1)
         self.assertEqual(smtp.return_value.__enter__.return_value.send_message.call_count, 1)

@@ -118,7 +118,7 @@ export default function LoginPage() {
               </div>
 
               <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-                <p className="text-2xl font-bold text-[#F0C568]">★</p>
+                <p className="text-2xl font-bold text-[#F0C568]">Growth</p>
                 <p className="mt-2 text-xs text-gray-400">
                   Earn recognition
                 </p>

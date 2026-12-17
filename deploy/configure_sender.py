@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 from datetime import datetime, timezone
 
-SENDER = "ipd.cp@iiitd.ac.in"
+SENDER = "cipd.ambassadors@gmail.com"
 
 
 def update_sender(path, app_password=None):
@@ -63,7 +63,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--set-password", action="store_true")
     args = parser.parse_args()
-    password = getpass.getpass("Google Workspace app password (hidden): ") if args.set_password else None
+    password = getpass.getpass(f"App password for {SENDER} (hidden): ") if args.set_password else None
     update_sender(Path(__file__).resolve().parent / ".env", password)
     print("Approved sender configured. Automatic email is paused. Private settings were backed up.")
     print("Reload the backend, test SMTP and delivery to the sender inbox, then enable delivery.")

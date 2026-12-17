@@ -25,7 +25,7 @@ class SenderConfigurationTests(unittest.TestCase):
             self.assertIn('JWT_SECRET=test-key\n', result)
             self.assertIn('INSTAGRAM_SYNC_ENABLED=true\n', result)
             self.assertIn('EMAIL_DELIVERY_ENABLED=false\n', result)
-            self.assertIn('SMTP_REQUIRED_FROM=ipd.cp@iiitd.ac.in\n', result)
+            self.assertIn('SMTP_REQUIRED_FROM=cipd.ambassadors@gmail.com\n', result)
             self.assertIn('SMTP_PASSWORD=\n', result)
             self.assertNotIn('old-test-password', result)
             self.assertEqual(next((Path(folder) / 'backups').iterdir()).read_text(), original)

@@ -21,9 +21,9 @@ const navigation = [
     icon: "◫",
   },
   {
-    name: "Awards",
+    name: "Rankings",
     href: "/admin/awards",
-    icon: "★",
+    icon: "≡",
   },
   {
     name: "Analytics",

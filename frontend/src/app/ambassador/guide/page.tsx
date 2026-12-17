@@ -12,14 +12,18 @@ const steps = [
     action: "Open profile",
   },
   {
-    title: "Connect Instagram",
-    body: "Connect your Instagram Business or Creator account to become ACTIVE and eligible for campaign scoring.",
+    title: "Accept your Instagram tester invitation",
+    body: "The CiPD team invites the Instagram Business or Creator username you provided. After the team adds you, sign in to that same account on Instagram. Go to Settings → Website permissions → Apps and websites → Tester invites, then accept the programme invitation. If you cannot find it, check the signed-in username or contact CiPD support.",
+  },
+  {
+    title: "Connect the invited account in the portal",
+    body: "Return to the portal, choose Connect Instagram and approve insights access using the username saved in your profile. To switch later, disconnect, save the new username, and accept the new account’s tester invitation before reconnecting.",
     href: "/ambassador/social-accounts",
     action: "Connect Instagram",
   },
   {
-    title: "Read the campaign brief",
-    body: "Check the official content URL, required hashtag, campaign dates and all instructions before publishing.",
+    title: "Get the approved content from Google Drive",
+    body: "Open the campaign brief and follow its Google Drive link to preview and download the approved photos or video and copy the approved caption. Check the campaign dates, required hashtag and official reference before publishing.",
     href: "/ambassador/campaigns",
     action: "View campaigns",
   },
@@ -31,11 +35,11 @@ const steps = [
   },
   {
     title: "Metrics update automatically",
-    body: "The programme fetches permitted metrics from your submitted Instagram post on the schedule shown above. If your connection expires, reconnect Instagram; your last successful metrics are kept.",
+    body: "The programme fetches permitted Instagram metrics daily. If your connection expires, reconnect Instagram. Your last successful metrics remain visible.",
   },
   {
     title: "Follow your ranking",
-    body: "Ratings update automatically after changed metrics arrive. Performance shows overall and campaign rankings. Each campaign result becomes fixed after its closing date.",
+    body: "Rankings update after changed metrics arrive. Performance shows overall and campaign rankings. Eligible submissions can go through final verification after closing before rankings are fixed.",
     href: "/ambassador/performance",
     action: "View performance",
   },
@@ -62,7 +66,7 @@ export default function AmbassadorGuidePage() {
           From registration to ranking
         </h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-gray-600">
-          Follow these steps for every Instagram campaign. Submit your post once; metrics and ratings update automatically.
+          Set up Instagram once, then follow the brief for each campaign. Each Instagram post can earn credit in one campaign.
         </p>
       </section>
 
@@ -107,7 +111,7 @@ export default function AmbassadorGuidePage() {
         <p className="mt-2 text-sm leading-6 text-gray-600">
           Your submission enters scoring after Instagram returns complete metrics. Updates can be delayed by Instagram limits or connection issues. Check Performance after the next update, and contact programme support if a problem continues. Missing data is never counted as zero.
         </p>
-        <p className="mt-2 text-xs leading-5 text-gray-600">Monthly report emails are prepared after required Instagram syncs and rating updates finish. Failed syncs hold reports for a retry; closed campaign results remain fixed.</p>
+        <p className="mt-2 text-xs leading-5 text-gray-600">Monthly report emails are prepared after required Instagram syncs and ranking updates finish. Failed syncs hold reports for a retry; closed campaign results remain fixed.</p>
       </section>
     </div>
   );

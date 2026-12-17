@@ -15,8 +15,9 @@ def campaign_cutoff(campaign):
 def freeze_campaign(conn, campaign, calculated):
     cutoff = campaign_cutoff(campaign)
     metrics = {row['ambassador_id']: row for row in conn.execute(text("""
-        WITH latest AS (SELECT DISTINCT ON (ms.post_id) ms.* FROM instagram_metric_snapshots ms
-            JOIN instagram_campaign_posts cp USING(post_id) WHERE cp.campaign_id=:id AND ms.fetched_at<:cutoff
+        WITH latest AS (SELECT DISTINCT ON (ms.post_id) ms.* FROM metric_snapshots ms
+            JOIN instagram_campaign_posts cp USING(post_id) WHERE cp.campaign_id=:id
+              AND (ms.fetched_at<:cutoff OR ms.closing_verification)
             ORDER BY ms.post_id,ms.fetched_at DESC,ms.snapshot_id DESC)
         SELECT cp.ambassador_id,SUM(ls.reach_count)::BIGINT AS reach,
             SUM(ls.likes_count+ls.comments_count+ls.shares_count+ls.saves_count)::BIGINT AS engagements,
@@ -54,8 +55,11 @@ RESULTS = """WITH latest_metrics AS (
     JOIN ambassadors a USING(ambassador_id) JOIN metrics m USING(campaign_id,ambassador_id)
     WHERE c.finalized_at IS NULL AND a.status='ACTIVE' AND a.left_at IS NULL
     UNION ALL
-    SELECT campaign_id,ambassador_id,normalized_score,percentile_rank,star_rating,calculated_at,
-        rank,total_reach,total_engagements,published_posts FROM campaign_ranking_snapshots
+    SELECT s.campaign_id,s.ambassador_id,s.normalized_score,s.percentile_rank,s.star_rating,s.calculated_at,
+        ROW_NUMBER() OVER(PARTITION BY s.campaign_id ORDER BY s.rank,s.ambassador_id)::INT AS rank,
+        s.total_reach,s.total_engagements,s.published_posts
+    FROM campaign_ranking_snapshots s JOIN ambassadors a USING(ambassador_id)
+    WHERE a.test_archived_at IS NULL
 ), overall_scores AS (
     SELECT cr.ambassador_id,ROUND(AVG(cr.normalized_score),2) AS normalized_score,
         COUNT(*)::INT AS campaigns_scored,SUM(cr.total_reach)::BIGINT AS total_reach,

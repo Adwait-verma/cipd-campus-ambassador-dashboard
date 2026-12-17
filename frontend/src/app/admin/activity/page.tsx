@@ -15,6 +15,7 @@ type Activity = {
 };
 
 function actionLabel(action: string) {
+  if (action === "CAMPAIGN_RATINGS_CALCULATED") return "Campaign rankings updated";
   return action
     .toLowerCase()
     .split("_")
@@ -58,7 +59,7 @@ export default function AdminActivityPage() {
       <p className="text-sm font-semibold uppercase tracking-wider text-[#9383D8]">Administration</p>
       <h1 className="mt-2 text-3xl font-bold text-[#202629]">Activity log</h1>
       <p className="mt-3 max-w-3xl text-sm leading-6 text-gray-600">
-        Review important admin actions such as campaign publication, metric verification, rating calculation, contact changes, CSV exports, and ambassador emails.
+        Review important admin actions such as campaign publication, metric verification, ranking updates, contact changes, CSV exports, and ambassador emails.
       </p>
 
       <div className="mt-6 flex flex-wrap gap-4 text-sm text-[#202629]">
@@ -96,7 +97,9 @@ export default function AdminActivityPage() {
                       </span>
                     </td>
                     <td className="px-6 py-5 text-gray-700">
-                      <p>{activity.summary}</p>
+                      <p>{activity.summary
+                        .replace("Recalculated ratings", "Updated rankings")
+                        .replace("; existing posts and ratings retained.", ".")}</p>
                       {activity.entity_type && (
                         <p className="mt-1 text-xs text-gray-500">
                           {activity.entity_type}{activity.entity_id ? ` #${activity.entity_id}` : ""}

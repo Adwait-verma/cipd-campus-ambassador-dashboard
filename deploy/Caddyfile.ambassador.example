@@ -1,0 +1,21 @@
+# Insert INSIDE the existing cipd.iiitd.ac.in site block, before its catch-all.
+# Requires a frontend built with NEXT_PUBLIC_BASE_PATH=/ambassador and the
+# compose.ambassador.edge.yml network. Preserve all existing website handlers.
+# Preserve the prefix: do not use handle_path.
+# Next.js requires its inline bootstrap scripts. A shared CMS CSP with
+# script-src 'self' alone blocks hydration, even if the HTML returns HTTP 200.
+# Scope the existing strict CMS CSP to non-portal paths in security_headers:
+#   @main_site_csp not path /ambassador /ambassador/*
+#   header @main_site_csp Content-Security-Policy "<existing CMS policy>"
+# Remove only that now-scoped CSP from the shared unconditional header block;
+# retain every other security header and the main site's original policy.
+handle /ambassador {
+    header >Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'"
+    reverse_proxy cipd-ambassador-portal:3000
+}
+handle /ambassador/* {
+    header >Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'"
+    reverse_proxy cipd-ambassador-portal:3000
+}
+# Verify exactly one CSP on each response, and test the Admin/Ambassador tabs
+# in a real browser. A future nonce-based policy can remove unsafe-inline.

@@ -1,5 +1,5 @@
 """
-CiPD Ambassador Rating System — Backend
+CiPD Campus Ambassador Portal — Backend
 
 Run:
     uvicorn main:app --reload
@@ -47,6 +47,8 @@ from notifications import (
 from scheduler import start_scheduler
 from workflows import activity_page, ensure_member
 from rankings import campaign_cutoff, freeze_campaign, overall_rows, ranking_page
+from instagram_sync import CLOSING_GRACE, closing_targets
+from campaign_creatives import creative_link
 from zoneinfo import ZoneInfo
 
 load_dotenv()
@@ -75,7 +77,7 @@ async def lifespan(_app: FastAPI):
         scheduler.shutdown(wait=False)
 
 
-app = FastAPI(title="CiPD Ambassador Rating System", lifespan=lifespan)
+app = FastAPI(title="CiPD Campus Ambassador Portal", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -479,6 +481,7 @@ class CampaignCreateRequest(BaseModel):
     start_date: date
     end_date: date
     is_active: bool = True
+    creative_download_url: str | None = None
 class RegisterRequest(BaseModel):
     full_name: str
     email: EmailStr
@@ -1256,7 +1259,7 @@ def update_ambassador_profile(
                         u.phone_number,
                         a.college_name,
                         a.graduation_year,
-                        a.declared_instagram_handle,
+                        COALESCE(a.instagram_connection_handle,a.declared_instagram_handle) AS declared_instagram_handle,
                         a.status
                     FROM users u
                     JOIN ambassadors a
@@ -1302,7 +1305,7 @@ def get_ambassador_profile(
                         a.ambassador_id,
                         a.college_name,
                         a.graduation_year,
-                        a.declared_instagram_handle,
+                        COALESCE(a.instagram_connection_handle,a.declared_instagram_handle) AS declared_instagram_handle,
                         a.status
                     FROM users u
                     JOIN ambassadors a
@@ -1561,6 +1564,7 @@ def disconnect_social_account(
         platform = platform.upper()
 
         with engine.begin() as conn:
+            conn.execute(text("SELECT pg_advisory_xact_lock(826035)"))
             ambassador = conn.execute(
                 text("""
                     SELECT ambassador_id
@@ -1583,7 +1587,7 @@ def disconnect_social_account(
                     DELETE FROM social_accounts
                     WHERE ambassador_id = :ambassador_id
                       AND platform = :platform
-                    RETURNING account_id
+                    RETURNING account_id, verified
                 """),
                 {
                     "ambassador_id": ambassador_id,
@@ -1614,12 +1618,14 @@ def disconnect_social_account(
             conn.execute(
                 text("""
                     UPDATE ambassadors
-                    SET status = :status
+                    SET status = :status,
+                        instagram_switch_allowed = instagram_switch_allowed OR :allow_switch
                     WHERE ambassador_id = :ambassador_id
                       AND left_at IS NULL
                 """),
                 {
                     "status": new_status,
+                    "allow_switch": platform == "INSTAGRAM" and bool(deleted.verified),
                     "ambassador_id": ambassador_id,
                 },
             )
@@ -2139,7 +2145,8 @@ def get_campaign_detail(
                                  AND CURRENT_DATE BETWEEN start_date AND end_date
                                 THEN 'ACTIVE'
                             ELSE 'COMPLETED'
-                        END AS status
+                        END AS status,
+                        creative_download_url
                     FROM campaigns
                     WHERE campaign_id = :campaign_id
                 """),
@@ -2152,9 +2159,7 @@ def get_campaign_detail(
                     detail="Campaign not found."
                 )
 
-        return {
-            "campaign": dict(campaign._mapping)
-        }
+        return {"campaign": dict(campaign._mapping)}
 
     except HTTPException:
         raise
@@ -2356,6 +2361,9 @@ def submit_campaign_post(
             # ---------------------------------------------
             # Validate campaign
             # ---------------------------------------------
+            # Close and submit use the same lock so finalisation sees every
+            # submission accepted before the deadline.
+            conn.execute(text('SELECT pg_advisory_xact_lock(826033, :id)'), {'id': data.campaign_id})
             campaign = conn.execute(
                 text("""
                     SELECT
@@ -2406,7 +2414,7 @@ def submit_campaign_post(
             # ---------------------------------------------
             connected_account = conn.execute(
                 text("""
-                    SELECT account_id
+                    SELECT account_id, platform_user_id
                     FROM instagram_social_accounts
                     WHERE ambassador_id = :ambassador_id
                       AND platform = :platform
@@ -2475,6 +2483,7 @@ def submit_campaign_post(
                         platform,
                         post_url,
                         platform_post_id,
+                        submitted_instagram_id,
                         published_at,
                         is_verified
                     )
@@ -2484,6 +2493,7 @@ def submit_campaign_post(
                         :platform,
                         :post_url,
                         :platform_post_id,
+                        :submitted_instagram_id,
                         CURRENT_TIMESTAMP,
                         FALSE
                     )
@@ -2503,6 +2513,7 @@ def submit_campaign_post(
                     "platform": platform,
                     "post_url": post_url,
                     "platform_post_id": platform_post_id,
+                    "submitted_instagram_id": connected_account.platform_user_id,
                 },
             ).fetchone()
 
@@ -2522,6 +2533,7 @@ def submit_campaign_post(
 @app.get("/admin/ambassadors/export.csv")
 def export_admin_ambassadors_csv(
     current_user: dict = Depends(require_admin),
+    invite_queue: bool = False,
 ):
     def csv_safe(value) -> str:
         rendered = "" if value is None else str(value)
@@ -2540,19 +2552,33 @@ def export_admin_ambassadors_csv(
                 GROUP BY ambassador_id
             )
             SELECT u.full_name, u.email, u.phone_number,
-                a.college_name, a.graduation_year, a.status,
-                a.declared_instagram_handle,
+                a.college_name, a.graduation_year,
+                CASE WHEN a.test_archived_at IS NOT NULL THEN 'ARCHIVED TEST' ELSE a.status END AS status,
+                COALESCE(a.instagram_connection_handle,a.declared_instagram_handle) AS declared_instagram_handle,
                 COALESCE(s.social_accounts, '') AS social_accounts,
                 """ + PILOT_STAGE_SQL + """ AS pilot_stage,
                 u.created_at
             FROM ambassadors a
             JOIN users u ON u.user_id = a.user_id
             LEFT JOIN social_summary s ON s.ambassador_id = a.ambassador_id
+            WHERE NOT :invite_queue OR (
+                a.left_at IS NULL AND a.status IN ('ACTIVE','PENDING')
+                AND COALESCE(a.instagram_connection_handle,a.declared_instagram_handle) IS NOT NULL
+                AND (""" + PILOT_STAGE_SQL + """) = 'NOT_INVITED'
+            )
             ORDER BY u.full_name, u.user_id
-        """)).fetchall()
+        """), {"invite_queue": invite_queue}).fetchall()
 
     output = io.StringIO(newline="")
     writer = csv.writer(output)
+    if invite_queue:
+        writer.writerow(["Instagram Handle"])
+        writer.writerows([csv_safe(row.declared_instagram_handle)] for row in rows)
+        return Response(
+            content=output.getvalue(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="instagram-invite-queue.csv"'},
+        )
     writer.writerow([
         "Full Name", "Email", "Mobile Number", "College / University",
         "Graduation Year", "Status", "Instagram Handle (Provided)", "Connected Instagram Accounts",
@@ -2656,8 +2682,9 @@ def get_admin_ambassadors(
                         u.phone_number,
                         a.college_name,
                         a.graduation_year,
-                        a.declared_instagram_handle,
+                        COALESCE(a.instagram_connection_handle,a.declared_instagram_handle) AS declared_instagram_handle,
                         a.status,
+                        a.test_archived_at,
                         a.tester_invited_at,
                         a.tester_accepted_at,
                         """ + PILOT_STAGE_SQL + """ AS pilot_stage,
@@ -2735,7 +2762,7 @@ def update_ambassador_tester_pilot(
                     THEN COALESCE(a.tester_accepted_at, CURRENT_TIMESTAMP) END
             WHERE a.ambassador_id = :ambassador_id
             RETURNING a.ambassador_id, a.tester_invited_at, a.tester_accepted_at,
-                a.declared_instagram_handle
+                COALESCE(a.instagram_connection_handle,a.declared_instagram_handle) AS declared_instagram_handle
         """), {
             "invited": invited,
             "accepted": data.accepted,
@@ -2784,8 +2811,9 @@ def get_admin_ambassador_detail(
                         u.phone_number,
                         a.college_name,
                         a.graduation_year,
-                        a.declared_instagram_handle,
+                        COALESCE(a.instagram_connection_handle,a.declared_instagram_handle) AS declared_instagram_handle,
                         a.status,
+                        a.test_archived_at,
                         a.tester_invited_at,
                         a.tester_accepted_at,
                         """ + PILOT_STAGE_SQL + """ AS pilot_stage
@@ -3088,7 +3116,7 @@ def calculate_campaign_ratings(
     current_user: dict = Depends(require_admin),
 ):
     if not instagram_sync.refresh_campaign(campaign_id, budget=[20], deadline=time.monotonic()+45):
-        raise HTTPException(503, "Waiting for fresh Instagram metrics. Check sync status and retry; stored ratings were retained.")
+        raise HTTPException(503, "Waiting for fresh Instagram metrics. Check sync status and retry. Existing rankings are still available.")
     return _calculate_campaign_ratings(campaign_id, current_user)
 
 
@@ -3121,6 +3149,9 @@ def _calculate_campaign_ratings(
                 return {'message':'Campaign ranking is final and cannot be recalculated.', 'campaign_id':campaign_id, 'ratings':[]}
             cutoff = campaign_cutoff(campaign)
             ended = cutoff <= datetime.now(timezone.utc)
+            if ended and datetime.now(timezone.utc) < cutoff + CLOSING_GRACE:
+                if closing_targets(conn, campaign_id, cutoff):
+                    raise HTTPException(400, "Final verification is in progress for posts submitted before closing.")
             rows = conn.execute(
                 text("""
                     WITH latest_snapshots AS (
@@ -3131,8 +3162,9 @@ def _calculate_campaign_ratings(
                             comments_count,
                             shares_count,
                             saves_count
-                        FROM instagram_metric_snapshots
-                        WHERE (:cutoff IS NULL OR fetched_at<CAST(:cutoff AS TIMESTAMPTZ))
+                        FROM metric_snapshots
+                        WHERE (:cutoff IS NULL OR fetched_at<CAST(:cutoff AS TIMESTAMPTZ)
+                               OR closing_verification)
                         ORDER BY
                             post_id,
                             fetched_at DESC,
@@ -3384,7 +3416,7 @@ def _calculate_campaign_ratings(
                 conn,
                 current_user,
                 "CAMPAIGN_RATINGS_CALCULATED",
-                f"Recalculated ratings for '{campaign.title}' ({len(calculated)} ambassador(s)).",
+                f"Updated rankings for '{campaign.title}' ({len(calculated)} ambassador(s)).",
                 "campaign",
                 campaign_id,
             )
@@ -3394,7 +3426,7 @@ def _calculate_campaign_ratings(
 
         return {
             "message":
-                "Campaign ratings calculated successfully.",
+                "Campaign rankings updated.",
 
             "campaign_id":
                 campaign_id,
@@ -3412,7 +3444,7 @@ def _calculate_campaign_ratings(
     except Exception as e:
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to calculate ratings: {e}"
+            detail=f"Failed to update rankings: {e}"
         )
 
 @app.get("/admin/campaigns")
@@ -3453,6 +3485,10 @@ def get_admin_campaigns(
 
                     LEFT JOIN instagram_campaign_posts cp
                         ON cp.campaign_id = c.campaign_id
+                        AND NOT EXISTS (
+                            SELECT 1 FROM ambassadors a
+                            WHERE a.ambassador_id = cp.ambassador_id AND a.test_archived_at IS NOT NULL
+                        )
 
                     GROUP BY
                         c.campaign_id,
@@ -3537,6 +3573,7 @@ def preview_admin_campaign(
             else None
         ),
         "target_url": data.target_url.strip() if data.target_url else None,
+        "creative_download_url": creative_link(data.creative_download_url),
         "start_date": data.start_date,
         "end_date": data.end_date,
     }
@@ -3578,6 +3615,12 @@ def create_admin_campaign(
                 detail="End date cannot be before start date.",
             )
 
+        media_link = creative_link(data.creative_download_url)
+        if data.target_url:
+            official = urlparse(data.target_url.strip())
+            if official.scheme not in ('http', 'https') or not official.hostname or official.username:
+                raise HTTPException(400, "Enter a valid official campaign URL.")
+
         with engine.begin() as conn:
             campaign = conn.execute(
                 text("""
@@ -3586,6 +3629,7 @@ def create_admin_campaign(
                         description,
                         mandatory_hashtag,
                         target_url,
+                        creative_download_url,
                         start_date,
                         end_date,
                         is_active
@@ -3595,6 +3639,7 @@ def create_admin_campaign(
                         :description,
                         :mandatory_hashtag,
                         :target_url,
+                        :creative_download_url,
                         :start_date,
                         :end_date,
                         :is_active
@@ -3605,6 +3650,7 @@ def create_admin_campaign(
                         description,
                         mandatory_hashtag,
                         target_url,
+                        creative_download_url,
                         start_date,
                         end_date,
                         is_active
@@ -3627,6 +3673,7 @@ def create_admin_campaign(
                         else None
                     ),
                     "start_date": data.start_date,
+                    "creative_download_url": media_link,
                     "end_date": data.end_date,
                     "is_active": data.is_active,
                 },
@@ -3683,6 +3730,7 @@ def get_admin_overview(
                 text("""
                     SELECT COUNT(*)
                     FROM ambassadors
+                    WHERE test_archived_at IS NULL
                 """)
             ).scalar() or 0
 
@@ -3690,7 +3738,7 @@ def get_admin_overview(
                 text("""
                     SELECT COUNT(*)
                     FROM ambassadors
-                    WHERE status = 'ACTIVE'
+                    WHERE status = 'ACTIVE' AND test_archived_at IS NULL
                 """)
             ).scalar() or 0
 
@@ -3698,7 +3746,7 @@ def get_admin_overview(
                 text("""
                     SELECT COUNT(*)
                     FROM ambassadors
-                    WHERE status = 'PENDING'
+                    WHERE status = 'PENDING' AND test_archived_at IS NULL
                 """)
             ).scalar() or 0
 
@@ -3777,8 +3825,9 @@ def get_admin_overview(
 
                     FROM instagram_campaign_posts cp
 
-                    LEFT JOIN latest_snapshots ls
-                        ON ls.post_id = cp.post_id
+                    JOIN ambassadors a USING (ambassador_id)
+                    LEFT JOIN latest_snapshots ls ON ls.post_id = cp.post_id
+                    WHERE a.test_archived_at IS NULL
                 """)
             ).fetchone()
 
@@ -3869,7 +3918,9 @@ def get_admin_overview(
                     JOIN instagram_campaign_posts cp
                         ON cp.post_id = ls.post_id
 
-                    WHERE cp.is_verified = TRUE
+                    JOIN ambassadors a ON a.ambassador_id = cp.ambassador_id
+
+                    WHERE cp.is_verified = TRUE AND a.test_archived_at IS NULL
 
                     GROUP BY DATE(ls.fetched_at)
 
@@ -3911,7 +3962,7 @@ def get_admin_overview(
                     JOIN campaigns c
                         ON c.campaign_id = cp.campaign_id
 
-                    WHERE cp.published_at IS NOT NULL
+                    WHERE cp.published_at IS NOT NULL AND a.test_archived_at IS NULL
 
                     ORDER BY cp.published_at DESC
 
@@ -3949,6 +4000,7 @@ def get_admin_overview(
                     JOIN users u
                         ON u.user_id = a.user_id
 
+                    WHERE a.test_archived_at IS NULL
                     ORDER BY u.created_at DESC
 
                     LIMIT 5
@@ -4094,6 +4146,7 @@ def get_admin_analytics(
                     LEFT JOIN latest_snapshots ls
                         ON ls.post_id = cp.post_id
 
+                    WHERE a.test_archived_at IS NULL
                     ORDER BY cp.post_id DESC
                 """)
             ).fetchall()
@@ -4358,7 +4411,9 @@ def get_admin_analytics(
                     JOIN instagram_campaign_posts cp
                         ON cp.post_id = ls.post_id
 
-                    WHERE cp.is_verified = TRUE
+                    JOIN ambassadors a ON a.ambassador_id = cp.ambassador_id
+
+                    WHERE cp.is_verified = TRUE AND a.test_archived_at IS NULL
 
                     GROUP BY DATE(ls.fetched_at)
 

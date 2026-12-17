@@ -48,11 +48,11 @@ services:
       args:
         BACKEND_INTERNAL_URL: http://backend:8000
         # Public path prefix (https://cipd.iiitd.ac.in/ambassador). Rebuild after changing.
-        NEXT_PUBLIC_BASE_PATH: ${AMBASSADOR_BASE_PATH-/ambassador}
+        NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH-${AMBASSADOR_BASE_PATH:-}}
     image: cipd-ambassador-frontend:${RELEASE_TAG:-local}
     restart: unless-stopped
     # SSH-tunnel preview only; not exposed to the college network or internet.
-    # With the default base path the preview is http://localhost:3100/ambassador/login.
+    # A root build opens at /login. A build with the /ambassador prefix opens at /ambassador/login.
     ports:
       - "127.0.0.1:${AMBASSADOR_PREVIEW_PORT:-3100}:3000"
     depends_on:

@@ -26,7 +26,7 @@ export function submissionProgress(submission: SubmissionProgressData | null) {
   if (submission.campaign_finalized_at && submission.rating_calculated_at) return {
     stage: 3,
     title: "Final campaign result",
-    detail: "This campaign has closed. Its ranking and star awards are fixed; your historical result remains available in Performance.",
+    detail: "This campaign has closed. Its ranking is fixed; your historical result remains available in Performance.",
   };
   if (submission.ambassador_status !== "ACTIVE") return {
     stage: 2,
@@ -37,12 +37,12 @@ export function submissionProgress(submission: SubmissionProgressData | null) {
   const metricsAt = submission.latest_campaign_metrics_at ?? submission.fetched_at;
   if (!calculatedAt || Date.parse(metricsAt) > Date.parse(calculatedAt)) return {
     stage: 2,
-    title: calculatedAt ? "Verified · awaiting recalculation" : "Verified · awaiting rating calculation",
+    title: calculatedAt ? "Verified · awaiting ranking update" : "Verified · awaiting ranking update",
     detail: "Your metrics are available. Changed metrics automatically update the campaign ranking after the sync batch. Check Performance after the next update.",
   };
   return {
     stage: 3,
-    title: "Rated",
+    title: "Campaign result available",
     detail: "Your campaign result is available. Performance shows campaign and overall rankings; this campaign result becomes fixed after closing.",
   };
 }

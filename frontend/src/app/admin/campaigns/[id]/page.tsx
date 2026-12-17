@@ -17,33 +17,13 @@ type Campaign = {
   status: "ACTIVE" | "UPCOMING" | "COMPLETED";
 };
 
-type RatingResult = {
-  ambassador_id: number;
-  normalized_score: number;
-  percentile_rank: number;
-  star_rating: number;
-  rank: number;
-};
-
-type RatingResponse = {
-  message: string;
-  campaign_id: number;
-  rated_ambassadors: number;
-  ratings: RatingResult[];
-};
-
 export default function AdminCampaignDetailPage() {
   const params = useParams();
   const campaignId = Number(params.id);
 
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [loading, setLoading] = useState(true);
-  const [calculating, setCalculating] = useState(false);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  const [ratingResult, setRatingResult] =
-    useState<RatingResponse | null>(null);
-
   const loadCampaign = useCallback(async () => {
     try {
       setLoading(true);
@@ -92,49 +72,8 @@ export default function AdminCampaignDetailPage() {
     }
   }, [loadCampaign]);
 
-  async function calculateRatings() {
-    try {
-      setCalculating(true);
-      setMessage("");
-      setRatingResult(null);
-
-      const response = await authFetch(
-  `http://127.0.0.1:8000/admin/campaigns/${campaignId}/calculate-ratings`,
-  {
-    method: "POST",
-  }
-);
-      const data = await response.json();
-
-      if (!response.ok) {
-        setMessage(
-          data.detail || "Failed to calculate campaign ratings."
-        );
-        return;
-      }
-
-      setRatingResult(data);
-      setMessage("Campaign ratings recalculated successfully.");
-    } catch {
-      setMessage("Could not connect to the backend.");
-    } finally {
-      setCalculating(false);
-    }
-  }
-
   function formatDate(date: string) {
     return new Date(date).toLocaleDateString();
-  }
-
-  function Stars({ count }: { count: number }) {
-    return (
-      <span className="tracking-wider text-[#F0C568]">
-        {"★".repeat(count)}
-        <span className="text-gray-200">
-          {"★".repeat(5 - count)}
-        </span>
-      </span>
-    );
   }
 
   if (loading) {
@@ -245,7 +184,7 @@ export default function AdminCampaignDetailPage() {
         </div>
       </section>
 
-      <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[1.2fr_0.8fr]">
+      <section className="mt-6 grid grid-cols-1 gap-6">
         <div className="rounded-2xl border border-gray-200 bg-white p-7 shadow-sm">
           <h2 className="text-xl font-bold text-[#202629]">
             Campaign details
@@ -294,126 +233,6 @@ export default function AdminCampaignDetailPage() {
             </div>
           </div>
         </div>
-
-        <div className="rounded-2xl border border-[#E5DFF6] bg-[#F8F6FC] p-7">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#9383D8]">
-            Rating Engine
-          </p>
-
-          <h2 className="mt-2 text-xl font-bold text-[#202629]">
-            Recalculate campaign ratings
-          </h2>
-
-          <p className="mt-3 text-sm leading-6 text-gray-500">
-            This recalculates normalized scores, percentile ranks and star
-            ratings for eligible ambassadors using their latest verified
-            campaign metrics. Saving verified metrics does not run this step
-            automatically. Recalculate after new submissions are verified or
-            existing metrics change; ambassadors can then refresh their campaign
-            page to see the updated status.
-          </p>
-
-          <button
-            onClick={calculateRatings}
-            disabled={calculating}
-            className="mt-6 w-full rounded-xl bg-[#9383D8] px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {calculating
-              ? "Calculating..."
-              : "Recalculate Ratings"}
-          </button>
-
-          {message && (
-            <div
-              className={`mt-4 rounded-xl border p-4 text-sm ${
-                ratingResult
-                  ? "border-green-200 bg-green-50 text-green-700"
-                  : "border-red-200 bg-red-50 text-red-700"
-              }`}
-            >
-              {message}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {ratingResult && (
-        <section className="mt-6 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-          <div className="border-b border-gray-100 p-7">
-            <h2 className="text-xl font-bold text-[#202629]">
-              Latest rating calculation
-            </h2>
-
-            <p className="mt-1 text-sm text-gray-400">
-              {ratingResult.rated_ambassadors} ambassador
-              {ratingResult.rated_ambassadors === 1 ? "" : "s"} rated
-            </p>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[750px]">
-              <thead>
-                <tr className="bg-[#F8FAFA] text-left">
-                  {[
-                    "Ambassador ID",
-                    "Score",
-                    "Percentile",
-                    "Rank",
-                    "Rating",
-                  ].map((heading) => (
-                    <th
-                      key={heading}
-                      className="px-6 py-4 text-xs font-semibold uppercase tracking-wider text-gray-400"
-                    >
-                      {heading}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-
-              <tbody>
-                {ratingResult.ratings.map((rating) => (
-                  <tr
-                    key={rating.ambassador_id}
-                    className="border-t border-gray-100"
-                  >
-                    <td className="px-6 py-5 font-semibold text-[#202629]">
-                      #{rating.ambassador_id}
-                    </td>
-
-                    <td className="px-6 py-5 font-bold text-[#202629]">
-                      {Number(rating.normalized_score).toFixed(2)}
-                    </td>
-
-                    <td className="px-6 py-5">
-                      {Number(rating.percentile_rank).toFixed(2)}%
-                    </td>
-
-                    <td className="px-6 py-5 font-bold text-[#238C89]">
-                      #{rating.rank}
-                    </td>
-
-                    <td className="px-6 py-5">
-                      <Stars count={rating.star_rating} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-
-      <section className="mt-6 rounded-2xl border border-[#BDE3E0] bg-[#EDF8F7] p-6">
-        <p className="font-semibold text-[#202629]">
-          Current scoring flow
-        </p>
-
-        <p className="mt-2 text-sm leading-6 text-gray-500">
-          Only active ambassadors with verified campaign posts and stored metric
-          snapshots are included. The rating calculation currently normalizes
-          performance within platform before generating a campaign-level score.
-        </p>
       </section>
     </div>
   );

@@ -20,6 +20,7 @@ type Campaign = {
   description: string | null;
   mandatory_hashtag: string | null;
   target_url: string | null;
+  creative_download_url: string | null;
   start_date: string;
   end_date: string;
   is_active: boolean;
@@ -41,7 +42,6 @@ type Submission = {
   fetched_at: string | null;
   ambassador_status: string;
   rating_calculated_at: string | null;
-  rating_star_rating: number | null;
   latest_campaign_metrics_at: string | null;
 };
 
@@ -60,7 +60,6 @@ export default function CampaignDetailPage() {
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-
   const loadPage = useCallback(async (userId: number, quiet = false) => {
     try {
       if (!quiet) setLoading(true);
@@ -303,8 +302,14 @@ export default function CampaignDetailPage() {
                 </a>
               ) : (
                 <p className="mt-4 text-sm text-gray-600">
-                  No official target URL has been added.
+                  No official link has been added.
                 </p>
+              )}
+              {campaign.creative_download_url && (
+                <a href={campaign.creative_download_url} target="_blank" rel="noreferrer"
+                  className="mt-4 inline-block rounded-xl border border-gray-300 px-5 py-3 text-sm font-semibold text-[#202629]">
+                  Open approved content in Google Drive ↗
+                </a>
               )}
             </div>
           </div>
@@ -312,17 +317,17 @@ export default function CampaignDetailPage() {
           <div className="rounded-2xl border border-gray-200 bg-white p-7 shadow-sm">
             <h2 className="text-xl font-bold text-[#202629]">Before you submit</h2>
             <ol className="mt-4 list-decimal space-y-3 pl-5 text-sm leading-6 text-gray-600">
-              <li>Read the campaign brief and official content. Use the approved message and resources when provided.</li>
+              <li>Open the approved content in Google Drive when provided. Review and download the photos or video, then use the approved caption and required hashtag from the brief.</li>
               <li>
                 Check <Link href="/ambassador/social-accounts" className="font-semibold text-[#238C89] underline">Social Accounts</Link>:
-                your chosen platform must be connected and verified in this prototype, and your profile must be ACTIVE.
+                your Instagram account must be connected and verified, and your profile must be active.
               </li>
               <li>
                 Publish during the campaign dates shown above.
                 {campaign.mandatory_hashtag ? ` Include ${campaign.mandatory_hashtag} in your post.` : " No mandatory hashtag is specified."}
               </li>
               <li>Submit the direct Instagram post URL from your connected account, rather than a profile URL or this dashboard’s address.</li>
-              <li>Keep your Instagram connection active. Metrics and ratings update automatically; check Performance after the next scheduled update.</li>
+              <li>Keep your Instagram connection active. Metrics and rankings update automatically; check Performance after the next scheduled update.</li>
             </ol>
           </div>
 
@@ -398,7 +403,7 @@ export default function CampaignDetailPage() {
             <p className="mt-4 font-semibold text-[#202629]">{progress.title}</p>
             <p className="mt-2 text-sm leading-6 text-gray-600">{progress.detail}</p>
             <ol aria-label="Submission stages" className="mt-4 space-y-2 text-sm text-gray-600">
-              {["Post submitted", "Instagram metrics received", "Campaign rated"].map((step, index) => (
+              {["Post submitted", "Instagram metrics received", "Campaign result available"].map((step, index) => (
                 <li key={step} className="flex items-center gap-2">
                   <span aria-hidden="true" className={progress.stage > index ? "font-bold text-[#238C89]" : "text-gray-500"}>
                     {progress.stage > index ? "✓" : "○"}
@@ -407,16 +412,6 @@ export default function CampaignDetailPage() {
                 </li>
               ))}
             </ol>
-
-            {submission?.rating_calculated_at && (
-              <div className="mt-4 rounded-xl bg-[#F8FAFA] p-4 text-sm text-gray-600">
-                <p className="font-semibold text-[#202629]">
-                  Last stored campaign rating: {submission.rating_star_rating} stars
-                </p>
-                <p className="mt-1">Calculated {new Date(submission.rating_calculated_at).toLocaleString()}</p>
-                {progress.stage !== 3 && <p className="mt-1">This stored rating does not confirm that the latest submission is rated.</p>}
-              </div>
-            )}
 
             <SyncPolicy compact />
 
@@ -497,7 +492,7 @@ export default function CampaignDetailPage() {
             <p className="mt-2 text-sm leading-6 text-gray-500">
               Connect your Instagram Business or Creator account and approve
               access to your profile, media and insights. An ACTIVE ambassador’s post enters
-              scoring after Instagram returns complete metrics. Ratings update
+              scoring after Instagram returns complete metrics. Rankings update
               automatically and become fixed after the campaign closes.
             </p>
           </div>

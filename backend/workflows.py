@@ -1,4 +1,5 @@
 """Programme membership and administrative management, retaining historical data."""
+import re
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 from uuid import UUID, uuid4
@@ -8,6 +9,8 @@ from urllib.parse import parse_qs, urlparse, urlencode
 from fastapi import BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from campaign_creatives import creative_link
 
 
 def ensure_member(engine, user_id):
@@ -47,10 +50,15 @@ class CampaignUpdate(BaseModel):
     description: str | None = None
     mandatory_hashtag: str | None = None
     target_url: str | None = None
+    creative_download_url: str | None = None
     start_date: date
     end_date: date
     is_active: bool = True
     archived: bool = False
+
+
+class InstagramHandleUpdate(BaseModel):
+    handle: str
 
 
 class GroupNotice(BaseModel):
@@ -103,6 +111,11 @@ def install_workflows(api):
     @app.get('/ambassador/social-accounts/instagram/authorize')
     def authorize_current_member(user=Depends(api.require_ambassador)):
         ensure_member(api.engine,user['user_id'])
+        with api.engine.connect() as conn:
+            handle = conn.execute(text("""SELECT COALESCE(instagram_connection_handle,declared_instagram_handle)
+                FROM ambassadors WHERE user_id=:id"""), {'id':user['user_id']}).scalar()
+        if not handle:
+            raise HTTPException(409, 'Save your Instagram username before connecting.')
         return api.instagram_authorize(user)
 
     @app.get('/ambassador/social-accounts/instagram/callback')
@@ -127,6 +140,19 @@ def install_workflows(api):
                 conn.execute(text("UPDATE ambassadors SET status='LEFT' WHERE user_id=:id AND left_at IS NOT NULL"), {'id':owner})
         query = parse_qs(urlparse(result.headers.get('location','')).query)
         if query.get('instagram') == ['error']:
+            for message in (
+                'Use the Instagram username saved in your portal profile.',
+                'Disconnect your current Instagram account before switching.',
+            ):
+                if message in query.get('message', [''])[0]:
+                    return api.RedirectResponse(api.FRONTEND_URL+'/ambassador/social-accounts?'+urlencode({
+                        'instagram':'error', 'message':message,
+                    }))
+            if 'This Instagram account is already linked to an active ambassador profile.' in query.get('message', [''])[0]:
+                return api.RedirectResponse(api.FRONTEND_URL+'/ambassador/social-accounts?'+urlencode({
+                    'instagram':'error',
+                    'message':'This Instagram account is already linked to another active ambassador profile.',
+                }))
             # Original requests/SQL exceptions may include credential-bearing URLs.
             return api.RedirectResponse(api.FRONTEND_URL+'/ambassador/social-accounts?'+urlencode(
                 {'instagram':'error','message':'Instagram connection could not be completed. Please retry or contact programme support.'}))
@@ -155,10 +181,34 @@ def install_workflows(api):
     @app.get('/ambassador/membership')
     def membership(user=Depends(api.require_ambassador)):
         with engine.connect() as conn:
-            row = conn.execute(text("SELECT status, left_at FROM ambassadors WHERE user_id=:id"), {"id": user['user_id']}).mappings().first()
+            row = conn.execute(text("SELECT status,left_at,instagram_switch_allowed,COALESCE(instagram_connection_handle,declared_instagram_handle) AS instagram_handle FROM ambassadors WHERE user_id=:id"), {"id": user['user_id']}).mappings().first()
         if not row:
             raise HTTPException(404, 'Ambassador not found.')
         return dict(row)
+
+    @app.put('/ambassador/instagram/handle')
+    def update_instagram_handle(data: InstagramHandleUpdate, user=Depends(api.require_ambassador)):
+        handle = data.handle.strip().removeprefix('@').lower()
+        if not re.fullmatch(r'[a-z0-9._]{1,30}', handle):
+            raise HTTPException(400, 'Enter an Instagram username, without a profile URL.')
+        with api.engine.begin() as conn:
+            conn.execute(text('SELECT pg_advisory_xact_lock(826035)'))
+            current = conn.execute(text("""SELECT a.ambassador_id,a.left_at,a.instagram_switch_allowed,
+                COALESCE(a.instagram_connection_handle,a.declared_instagram_handle) AS expected_handle,
+                EXISTS (SELECT 1 FROM social_accounts s WHERE s.ambassador_id=a.ambassador_id
+                    AND s.platform='INSTAGRAM' AND s.verified) AS connected
+                FROM ambassadors a WHERE a.user_id=:id FOR UPDATE"""), {'id':user['user_id']}).mappings().first()
+            if not current or current['left_at']:
+                raise HTTPException(403, 'An active programme membership is required.')
+            if current['connected']:
+                raise HTTPException(409, 'Disconnect your current Instagram account before switching.')
+            if current['expected_handle'] and not current['instagram_switch_allowed']:
+                raise HTTPException(409, 'Connect the Instagram username you registered with first.')
+            if current['expected_handle'] != handle:
+                conn.execute(text("""UPDATE ambassadors SET instagram_connection_handle=:handle,
+                    tester_invited_at=NULL,tester_accepted_at=NULL WHERE ambassador_id=:id"""),
+                    {'handle':handle,'id':current['ambassador_id']})
+        return {'instagram_handle':handle}
 
     @app.post('/ambassador/membership/leave')
     def leave(user=Depends(api.require_ambassador)):
@@ -178,9 +228,15 @@ def install_workflows(api):
         if owner:
             api.instagram_sync.finalize_for_member(owner)
         with engine.begin() as conn:
-            result = conn.execute(text("""UPDATE ambassadors a SET left_at=NULL,
-                status=CASE WHEN EXISTS(SELECT 1 FROM instagram_social_accounts s WHERE s.ambassador_id=a.ambassador_id AND s.verified)
-                THEN 'ACTIVE' ELSE 'PENDING' END WHERE ambassador_id=:id AND left_at IS NOT NULL RETURNING status"""), {'id': ambassador_id}).first()
+            try:
+                result = conn.execute(text("""UPDATE ambassadors a SET left_at=NULL,
+                    status=CASE WHEN EXISTS(SELECT 1 FROM instagram_social_accounts s WHERE s.ambassador_id=a.ambassador_id AND s.verified)
+                    THEN 'ACTIVE' ELSE 'PENDING' END WHERE ambassador_id=:id AND left_at IS NOT NULL
+                    AND test_archived_at IS NULL RETURNING status"""), {'id': ambassador_id}).first()
+            except IntegrityError as exc:
+                if getattr(getattr(exc.orig, 'diag', None), 'constraint_name', None) == 'one_active_instagram_profile':
+                    raise HTTPException(409, 'The Instagram account is already linked to another active ambassador profile.') from None
+                raise
             if not result:
                 raise HTTPException(404, 'Departed ambassador not found.')
             api.log_admin_activity(conn, user, 'AMBASSADOR_REINSTATED', 'Reinstated ambassador after a rejoining request.', 'ambassador', ambassador_id)
@@ -206,21 +262,25 @@ def install_workflows(api):
         if data.target_url and not data.target_url.startswith(('https://', 'http://')):
             raise HTTPException(400, 'Content URL must use HTTP or HTTPS.')
         params = data.model_dump()
+        params['creative_download_url'] = creative_link(data.creative_download_url)
         params.update(id=campaign_id, title=data.title.strip(), is_active=data.is_active and not data.archived)
         with engine.begin() as conn:
             conn.execute(text('SELECT pg_advisory_xact_lock(826033,:id)'), {'id':campaign_id})
             previous = conn.execute(text('SELECT * FROM campaigns WHERE campaign_id=:id'), {'id':campaign_id}).mappings().first()
+            if previous and 'creative_download_url' not in data.model_fields_set:
+                params['creative_download_url'] = previous['creative_download_url']
             if previous and (previous['finalized_at'] or previous['end_date'] < datetime.now(ZoneInfo('Asia/Kolkata')).date()):
                 if data.start_date != previous['start_date'] or data.end_date != previous['end_date'] or params['is_active']:
                     raise HTTPException(409,'Ended campaign rankings are fixed. Dates and submissions cannot be reopened; create a new campaign instead.')
             row = conn.execute(text("""UPDATE campaigns SET title=:title, description=:description,
                 mandatory_hashtag=:mandatory_hashtag, target_url=:target_url, start_date=:start_date,
+                creative_download_url=:creative_download_url,
                 end_date=:end_date, is_active=:is_active,
                 archived_at=CASE WHEN :archived THEN COALESCE(archived_at,CURRENT_TIMESTAMP) ELSE NULL END
                 WHERE campaign_id=:id RETURNING campaign_id"""), params).first()
             if not row:
                 raise HTTPException(404, 'Campaign not found.')
-            api.log_admin_activity(conn, user, 'CAMPAIGN_UPDATED', 'Updated campaign details or open/archive status; existing posts and ratings retained.', 'campaign', campaign_id)
+            api.log_admin_activity(conn, user, 'CAMPAIGN_UPDATED', 'Updated campaign details or open/archive status.', 'campaign', campaign_id)
         return {'message': 'Campaign saved. No announcement email was sent.'}
 
     @app.post('/admin/settings/whatsapp-notice/preview')

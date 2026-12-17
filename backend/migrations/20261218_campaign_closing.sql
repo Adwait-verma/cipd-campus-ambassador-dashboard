@@ -1,0 +1,1 @@
+ALTER TABLE metric_snapshots ADD COLUMN IF NOT EXISTS closing_verification BOOLEAN NOT NULL DEFAULT FALSE;

@@ -1,0 +1,1 @@
+ALTER TABLE ambassadors ADD COLUMN IF NOT EXISTS test_archived_at TIMESTAMPTZ;

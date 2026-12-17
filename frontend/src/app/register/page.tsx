@@ -135,7 +135,7 @@ export default function RegisterPage() {
                 "Participate in official programme campaigns",
                 "Track verified reach and engagement",
                 "Compete on a normalized leaderboard",
-                "Earn 3, 4 and 5 star recognition",
+                "See your campaign rankings",
               ].map((item) => (
                 <div key={item} className="flex items-center gap-3">
                   <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#54B9B4]/20 text-sm font-bold text-[#54B9B4]">
@@ -373,7 +373,7 @@ export default function RegisterPage() {
                 profile. However, only users with a connected and
                 verified Instagram account will be treated as
                 active ambassadors for campaign metrics, normalization,
-                leaderboard ranking and awards.
+                leaderboard ranking.
               </p>
             </section>
           </div>

@@ -41,7 +41,7 @@ export default function PrivacyPage() {
       <PolicySection title="How we use the data">
         <ul className="list-disc space-y-1 pl-6">
           <li>To run your ambassador account, verify that submitted posts come from your connected account, and keep your status as pending or active.</li>
-          <li>To refresh campaign metrics on a schedule and calculate scores, rankings, star ratings and awards.</li>
+          <li>To refresh campaign metrics on a schedule and calculate campaign scores and rankings.</li>
           <li>To send programme emails: welcome and onboarding, new campaign announcements, monthly performance reports, announcements, and password reset or security messages.</li>
           <li>To contact you about the programme and to keep the service secure, for example by rate-limiting password reset requests using keyed hashes of the email address and IP address.</li>
         </ul>

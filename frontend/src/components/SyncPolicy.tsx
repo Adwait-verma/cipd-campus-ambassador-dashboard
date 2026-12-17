@@ -16,13 +16,14 @@ export default function SyncPolicy({ admin = false, compact = false }: { admin?:
     const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 60000);
     return () => { active = false; clearInterval(timer); };
   }, [admin]);
+  const cadence = policy?.interval_minutes === 1440 ? "once a day" : `every ${policy?.interval_minutes} minutes`;
   if (compact) return <p className="mt-3 text-xs leading-5 text-gray-500">
-    {policy ? policy.enabled ? `Active campaign metrics refresh automatically about every ${policy.interval_minutes} minutes; ratings follow updates. Instagram limits or connection issues may delay a refresh.` : "Automatic metric updates are paused; your last saved results remain visible." : "Showing the latest saved metrics; checking the automatic update schedule."}
-    {" "}Closed campaign results stay fixed. Monthly report emails wait for required syncs and rating updates to finish.
+    {policy ? policy.enabled ? `Active campaign metrics refresh automatically about ${cadence}. Rankings follow updates. Instagram limits or connection issues may delay a refresh.` : "Automatic metric updates are paused. Your last saved results remain visible." : "Showing the latest saved metrics while checking the automatic update schedule."}
+    {" "}Closed campaign results stay fixed. Monthly report emails wait for required syncs and ranking updates to finish.
   </p>;
   return <div className="text-sm leading-6 text-gray-700">
-    {policy ? policy.enabled ? <>Instagram metrics update automatically, targeting every <strong>{policy.interval_minutes} minutes</strong> during active campaigns. Ratings follow changed metrics. API limits or connection issues can delay updates.</> : <>Automatic Instagram updates are paused. Contact the programme team if you need help.</> : "Instagram update schedule is loading."}
-    <span className="mt-1 block text-xs text-gray-700">Campaign results are fixed after the closing date (India time), using metrics captured before closing. Overall ranking combines stored campaign scores.</span>
-    <span className="mt-1 block text-xs text-gray-700">Monthly report emails wait for required Instagram syncs and rating updates to finish. If a required sync fails, reports wait for a retry.</span>
+    {policy ? policy.enabled ? <>Instagram metrics update automatically about <strong>{cadence}</strong> during active campaigns. Rankings follow changed metrics. API limits or connection issues can delay updates.</> : <>Automatic Instagram updates are paused. Contact the programme team if you need help.</> : "Instagram update schedule is loading."}
+    <span className="mt-1 block text-xs text-gray-700">Posts submitted before the India-time deadline get a final verification window of up to 24 hours. Rankings are fixed once final verification finishes. Overall ranking combines stored campaign scores.</span>
+    <span className="mt-1 block text-xs text-gray-700">Monthly report emails wait for required Instagram syncs and ranking updates to finish. If a required sync fails, reports wait for a retry.</span>
   </div>;
 }

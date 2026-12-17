@@ -30,15 +30,6 @@ type DashboardData = {
     total_engagements: number;
   };
 
-  rating: {
-    rating_id: number;
-    campaign_id: number;
-    normalized_score: number;
-    percentile_rank: number;
-    star_rating: number;
-    calculated_at: string;
-  } | null;
-
   ranking: {
     current_rank: number | null;
     total_ranked: number;
@@ -141,7 +132,6 @@ export default function AmbassadorDashboard() {
   const {
     profile,
     metrics,
-    rating,
     ranking,
     active_campaign,
     latest_submission,
@@ -208,37 +198,6 @@ export default function AmbassadorDashboard() {
           <SyncPolicy compact />
         </div>
 
-        {/* Real rating */}
-        <div className="rounded-2xl border border-gray-200 bg-white px-6 py-4 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
-            Overall rating
-          </p>
-
-          {rating ? (
-            <div className="mt-2 flex items-center gap-3">
-              <div className="text-xl tracking-wider text-[#F0C568]">
-                {"★".repeat(rating.star_rating)}
-                <span className="text-gray-200">
-                  {"★".repeat(5 - rating.star_rating)}
-                </span>
-              </div>
-
-              <span className="rounded-full bg-[#DDF3F1] px-3 py-1 text-xs font-bold text-[#238C89]">
-                {rating.star_rating} STAR
-              </span>
-            </div>
-          ) : (
-            <div className="mt-2">
-              <p className="text-sm font-semibold text-gray-400">
-                Not rated yet
-              </p>
-
-              <p className="mt-1 text-xs text-gray-400">
-                A rating will appear after campaign scoring.
-              </p>
-            </div>
-          )}
-        </div>
       </section>
 
       {/* Real metric cards */}
@@ -520,8 +479,8 @@ export default function AmbassadorDashboard() {
 
             <p className="mt-1 text-sm text-gray-500">
               {isActive
-                ? "You have a verified Instagram account and are eligible for campaign scoring, rankings, and ambassador awards."
-                : "Connect and verify your Instagram Business or Creator account to become eligible for campaign scoring, rankings, and ambassador awards."}
+                ? "You have a verified Instagram account and are eligible for campaign scoring, and rankings."
+                : "Connect and verify your Instagram Business or Creator account to become eligible for campaign scoring, and rankings."}
             </p>
           </div>
         </div>

@@ -62,8 +62,8 @@ class Connection:
 class NotificationTests(unittest.TestCase):
     def test_approved_sender_blocks_other_mailboxes_before_any_smtp_or_queue_access(self):
         with patch.dict(os.environ, {'EMAIL_DELIVERY_ENABLED':'true', 'SMTP_HOST':'smtp.gmail.com',
-            'SMTP_FROM':'old-sender@gmail.com', 'SMTP_REQUIRED_FROM':'ipd.cp@iiitd.ac.in',
-            'SMTP_USERNAME':'ipd.cp@iiitd.ac.in', 'SMTP_PASSWORD':'test-only'}):
+            'SMTP_FROM':'old-sender@gmail.com', 'SMTP_REQUIRED_FROM':'cipd.ambassadors@gmail.com',
+            'SMTP_USERNAME':'cipd.ambassadors@gmail.com', 'SMTP_PASSWORD':'test-only'}):
             engine = MagicMock()
             with patch('notifications.smtplib.SMTP') as smtp:
                 self.assertFalse(email_ready())
@@ -71,8 +71,8 @@ class NotificationTests(unittest.TestCase):
                 smtp.assert_not_called()
                 engine.begin.assert_not_called()
         with patch.dict(os.environ, {'EMAIL_DELIVERY_ENABLED':'true', 'SMTP_HOST':'smtp.gmail.com',
-            'SMTP_FROM':'ipd.cp@iiitd.ac.in', 'SMTP_REQUIRED_FROM':'ipd.cp@iiitd.ac.in',
-            'SMTP_USERNAME':'ipd.cp@iiitd.ac.in', 'SMTP_PASSWORD':'test-only'}):
+            'SMTP_FROM':'cipd.ambassadors@gmail.com', 'SMTP_REQUIRED_FROM':'cipd.ambassadors@gmail.com',
+            'SMTP_USERNAME':'cipd.ambassadors@gmail.com', 'SMTP_PASSWORD':'test-only'}):
             self.assertTrue(email_ready())
 
     def test_welcome_without_invite(self):
@@ -82,6 +82,8 @@ class NotificationTests(unittest.TestCase):
         self.assertIn("Connect your Instagram Business or Creator account", body)
         self.assertIn("Submit the direct URL", body)
         self.assertIn("/ambassador/guide", body)
+        self.assertIn("Tester invites", body)
+        self.assertIn("approved content in Google Drive", body)
         self.assertNotIn("WHATSAPP GROUP", body)
 
     def test_welcome_with_invite(self):
@@ -169,17 +171,18 @@ class NotificationTests(unittest.TestCase):
         self.assertIn("Total reach: 1,200", body)
         self.assertIn("Instagram: 1,200 reach", body)
         self.assertIn("Rank: #2", body)
+        self.assertNotIn("star", body.lower())
         self.assertIn("1. Leader: normalized score 95.00", body)
         self.assertIn("not raw reach", body)
 
-    def test_monthly_template_handles_unrated_ambassador(self):
+    def test_monthly_template_handles_unranked_ambassador(self):
         row = {
             "full_name": "New Student", "reach": 0, "engagements": 0,
             "verified_posts": 0, "normalized_score": None,
             "platform_metrics": [],
         }
-        body = monthly_email_body(row, "August 2026", "No calculated ratings.")
-        self.assertIn("Not calculated yet", body)
+        body = monthly_email_body(row, "August 2026", "No rankings yet.")
+        self.assertIn("Not ranked yet", body)
         self.assertNotIn("Rank: #None", body)
 
     def test_mail_requires_delivery_switch_and_smtp(self):
@@ -199,7 +202,7 @@ class NotificationTests(unittest.TestCase):
             self.assertFalse(email_ready())
             self.assertEqual(missing_email_settings(), ["SMTP_HOST", "SMTP_FROM"])
 
-    def test_pending_welcome_uses_registered_recipient_and_gmail_sender(self):
+    def check_delivery(self, kind, sender, password):
         engine = MagicMock()
         write_connection = engine.begin.return_value.__enter__.return_value
         read_connection = engine.connect.return_value.__enter__.return_value
@@ -208,6 +211,7 @@ class NotificationTests(unittest.TestCase):
             message_id=1,
             user_id=7,
             subject="Welcome to CiPD",
+            kind=kind,
             body="Your onboarding guide",
         )]
         write_connection.execute.side_effect = [claim, MagicMock()]
@@ -220,9 +224,9 @@ class NotificationTests(unittest.TestCase):
             "EMAIL_DELIVERY_ENABLED": "true",
             "SMTP_HOST": "smtp.gmail.com",
             "SMTP_PORT": "587",
-            "SMTP_USERNAME": "sender@example.org",
+            "SMTP_USERNAME": "cipd.ambassadors@gmail.com",
             "SMTP_PASSWORD": "test-only-password",
-            "SMTP_FROM": "sender@example.org",
+            "SMTP_FROM": "cipd.ambassadors@gmail.com",
             "SMTP_USE_TLS": "true",
             "EMAIL_AUTOSEND_AFTER": "2026-09-18T14:21:35+05:30",
         }
@@ -232,12 +236,20 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(result["sent"], 1)
         smtp = smtp_class.return_value.__enter__.return_value
         smtp.starttls.assert_called_once()
-        smtp.login.assert_called_once_with("sender@example.org", "test-only-password")
+        smtp.login.assert_called_once_with(sender, password)
         message = smtp.send_message.call_args.args[0]
-        self.assertEqual(message["From"], "sender@example.org")
+        self.assertEqual(message["From"], sender)
+        for content_type in ("plain", "html") if kind != "BROADCAST" else ("plain",):
+            body = message.get_body(preferencelist=(content_type,)).get_content()
+            self.assertEqual("Please do not reply" in body, kind != "BROADCAST")
         self.assertEqual(message["To"], "ambassador@example.org")
         claim_parameters = write_connection.execute.call_args_list[0].args[1]
         self.assertIsNotNone(claim_parameters["cutoff"].tzinfo)
+
+    def test_outgoing_sender_and_footer_by_message_kind(self):
+        for kind in ("WELCOME", "CAMPAIGN", "MONTHLY_REPORT", "PASSWORD_RESET", "BROADCAST"):
+            with self.subTest(kind=kind):
+                self.check_delivery(kind, "cipd.ambassadors@gmail.com", "test-only-password")
 
     def test_automatic_cutoff_requires_timezone(self):
         with patch.dict(os.environ, {"EMAIL_AUTOSEND_AFTER": "2026-09-18T14:21:35"}):

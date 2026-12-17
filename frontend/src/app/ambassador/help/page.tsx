@@ -1,7 +1,6 @@
 "use client";
 
 import { authFetch } from "@/lib/api";
-import PolicyLinks from "@/components/PolicyLinks";
 import { useEffect, useState } from "react";
 
 type HelpContact = {
@@ -105,17 +104,10 @@ export default function AmbassadorHelpPage() {
       <section className="mt-6 rounded-2xl border border-[#D5EBE9] bg-[#F1FAF9] p-6">
         <h2 className="font-bold text-[#202629]">Before contacting support</h2>
         <p className="mt-2 text-sm leading-6 text-gray-700">
-          Include the campaign name and the email used for your account. Never send your password or a social-platform access token.
+          Include the campaign name and the email used for your account.
         </p>
       </section>
 
-      <section className="mt-6 rounded-2xl border border-gray-200 bg-white p-6">
-        <h2 className="font-bold text-[#202629]">Privacy and your data</h2>
-        <p className="mt-2 text-sm leading-6 text-gray-700">
-          Disconnecting Instagram and leaving the programme do not delete stored data. To request deletion, follow the data deletion instructions.
-        </p>
-        <PolicyLinks className="mt-3" />
-      </section>
     </div>
   );
 }

@@ -17,32 +17,26 @@ type Ambassador = {
   college_name: string;
   graduation_year: number;
   status: AmbassadorStatus;
+  test_archived_at: string | null;
   pilot_stage: PilotStage;
   platforms: string;
   total_reach: number;
   normalized_score: number | null;
-  star_rating: number | null;
 };
 
-function Stars({ count }: { count: number | null }) {
-  if (!count) {
-    return <span className="text-gray-300">—</span>;
-  }
-
-  return (
-    <span className="tracking-wider text-[#F0C568]">
-      {"★".repeat(count)}
-      <span className="text-gray-200">
-        {"★".repeat(5 - count)}
-      </span>
-    </span>
-  );
-}
+const ONBOARDING_FILTERS = [
+  { value: "ALL", label: "All stages" },
+  { value: "NOT_INVITED", label: "Invite needed" },
+  { value: "INVITED", label: "Invite sent" },
+  { value: "ACCEPTED", label: "Accepted, awaiting connection" },
+  { value: "CONNECTED", label: "Instagram connected" },
+] as const;
 
 export default function AdminAmbassadorsPage() {
   const [ambassadors, setAmbassadors] = useState<Ambassador[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [onboardingFilter, setOnboardingFilter] = useState("ALL");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [exportError, setExportError] = useState("");
@@ -98,13 +92,16 @@ export default function AdminAmbassadorsPage() {
         (ambassador.phone_number || "").includes(searchValue) ||
         (ambassador.declared_instagram_handle || "").toLowerCase().includes(searchValue);
 
-      const matchesStatus =
-        statusFilter === "ALL" ||
-        ambassador.status === statusFilter;
+      if (ambassador.test_archived_at) return matchesSearch && statusFilter === "ARCHIVED";
+      const matchesStatus = statusFilter === "ALL" || ambassador.status === statusFilter;
+      const inQueue = ambassador.status === "PENDING" || ambassador.status === "ACTIVE";
+      const matchesOnboarding = onboardingFilter === "ALL" || (inQueue &&
+        (ambassador.pilot_stage === onboardingFilter ||
+          (onboardingFilter === "CONNECTED" && ambassador.pilot_stage === "METRICS_VERIFIED")));
 
-      return matchesSearch && matchesStatus;
+      return matchesSearch && matchesStatus && matchesOnboarding;
     });
-  }, [ambassadors, search, statusFilter]);
+  }, [ambassadors, search, statusFilter, onboardingFilter]);
 
   const activeCount = ambassadors.filter(
     (ambassador) => ambassador.status === "ACTIVE"
@@ -126,11 +123,11 @@ export default function AdminAmbassadorsPage() {
     return reach.toLocaleString();
   }
 
-  async function exportAmbassadors() {
+  async function exportAmbassadors(inviteQueue = false) {
     setExportError("");
     try {
       const response = await authFetch(
-        "http://127.0.0.1:8000/admin/ambassadors/export.csv"
+        `http://127.0.0.1:8000/admin/ambassadors/export.csv${inviteQueue ? "?invite_queue=true" : ""}`
       );
       if (!response.ok) {
         const data = await response.json();
@@ -140,7 +137,7 @@ export default function AdminAmbassadorsPage() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `cipd-ambassadors-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.download = inviteQueue ? "instagram-invite-queue.csv" : `cipd-ambassadors-${new Date().toISOString().slice(0, 10)}.csv`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -194,13 +191,13 @@ export default function AdminAmbassadorsPage() {
 
           <p className="mt-2 max-w-3xl text-sm leading-6 text-gray-500">
             Review registered ambassadors, social-account eligibility,
-            campaign reach, ratings and verification status.
+            campaign reach, scores and verification status.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
-          onClick={exportAmbassadors}
+          onClick={() => exportAmbassadors()}
           className="w-fit rounded-xl bg-[#202629] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#343B3E]"
         >
           Export CSV
@@ -259,8 +256,31 @@ export default function AdminAmbassadorsPage() {
         <p className="mt-2 text-sm leading-6 text-gray-500">
           A registered user becomes an active Campus Ambassador only when
           a verified Instagram account is connected.
-          Pending ambassadors are excluded from scoring, rankings and awards.
+          Pending ambassadors are excluded from scoring and rankings.
         </p>
+      </section>
+
+      <section className="mb-6 flex flex-wrap items-end gap-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+        <label className="flex flex-col gap-2 text-sm font-semibold text-[#202629]">
+          Instagram onboarding queue
+          <select
+            value={onboardingFilter}
+            onChange={(event) => {
+              setOnboardingFilter(event.target.value);
+              setStatusFilter("ALL");
+            }}
+            className="rounded-xl border border-gray-200 bg-white px-4 py-3"
+          >
+            {ONBOARDING_FILTERS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <button
+          type="button"
+          onClick={() => exportAmbassadors(true)}
+          className="rounded-xl border border-gray-200 px-4 py-3 text-sm font-semibold text-[#238C89]"
+        >
+          Export handles needing an invite
+        </button>
       </section>
 
       {/* Filters */}
@@ -273,11 +293,14 @@ export default function AdminAmbassadorsPage() {
         />
 
         <div className="flex flex-wrap gap-3">
-          {["ALL", "ACTIVE", "PENDING", "SUSPENDED", "LEFT"].map(
+          {["ALL", "ACTIVE", "PENDING", "SUSPENDED", "LEFT", "ARCHIVED"].map(
             (status) => (
               <button
                 key={status}
-                onClick={() => setStatusFilter(status)}
+                onClick={() => {
+                  setStatusFilter(status);
+                  setOnboardingFilter("ALL");
+                }}
                 className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
                   statusFilter === status
                     ? "bg-[#202629] text-white"
@@ -306,7 +329,6 @@ export default function AdminAmbassadorsPage() {
                   "Social",
                   "Reach",
                   "Score",
-                  "Rating",
                   "Status",
                   "Actions",
                 ].map((heading) => (
@@ -390,10 +412,6 @@ export default function AdminAmbassadorsPage() {
                   </td>
 
                   <td className="px-6 py-5">
-                    <Stars count={ambassador.star_rating} />
-                  </td>
-
-                  <td className="px-6 py-5">
                     <span
                       className={`rounded-full px-3 py-1 text-xs font-semibold ${
                         ambassador.status === "ACTIVE"
@@ -403,7 +421,7 @@ export default function AdminAmbassadorsPage() {
                             : "bg-red-50 text-red-700"
                       }`}
                     >
-                      {ambassador.status}
+                      {ambassador.test_archived_at ? "ARCHIVED TEST" : ambassador.status}
                     </span>
                     <div className="mt-2" title="Instagram tester pilot stage">
                       <PilotStageBadge stage={ambassador.pilot_stage} />

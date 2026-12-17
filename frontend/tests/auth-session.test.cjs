@@ -94,11 +94,14 @@ test("a portal mounted under /ambassador prefixes API requests and sign-in redir
   assert.equal(admin.requests[0].url, "/ambassador/api/admin/ambassadors/export.csv");
   await admin.fetch("/api/ambassador/dashboard-data/4");
   assert.equal(admin.requests[1].url, "/ambassador/api/ambassador/dashboard-data/4");
+  await admin.fetch("http://127.0.0.1:8000/admin/activity-logs?page=2");
+  assert.equal(admin.requests[2].url, "/ambassador/api/admin/activity-logs?page=2");
   assert.equal(admin.context.exports.withBasePath("/privacy#data-deletion"), "/ambassador/privacy#data-deletion");
   assert.equal(admin.context.exports.withBasePath("https://example.org/x"), "https://example.org/x");
   admin.context.responseStatus = 401;
   await admin.fetch("/api/admin/overview");
   assert.equal(admin.context.window.location.href, "/ambassador/login");
+  assert.equal(admin.storage.size, 0);
   const fresh = openWindow(undefined, new Map(), "/ambassador");
   await assert.rejects(fresh.fetch("/api/admin"), /No authentication token/);
   assert.equal(fresh.context.window.location.href, "/ambassador/login");

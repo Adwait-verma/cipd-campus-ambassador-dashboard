@@ -22,10 +22,10 @@ its separate server update must be applied before those UI changes appear there.
 The launch target is `https://cipd.iiitd.ac.in/ambassador`, on the existing
 HTTPS hostname. Follow the [launch handoff](LAUNCH_HANDOFF.md) for the
 required application changes, tester workflow and pilot checklist. The
-frontend image is now built for the `/ambassador` path by default
-(`AMBASSADOR_BASE_PATH` in deploy/.env). Every portal URL, including the SSH
-preview, therefore starts with `/ambassador`. Public `/ambassador/privacy` and
-`/ambassador/terms` pages are part of the build.
+frontend uses `NEXT_PUBLIC_BASE_PATH` at build time. Leave it empty for the
+root-hosted SSH preview and set it to `/ambassador` for the public deployment.
+Compose also accepts `AMBASSADOR_BASE_PATH` when `NEXT_PUBLIC_BASE_PATH` is
+unset. The build includes the privacy and terms pages at the selected prefix.
 
 ## Architecture
 
@@ -33,14 +33,12 @@ preview, therefore starts with `/ambassador`. Public `/ambassador/privacy` and
 
 The approved help/admin email is `cipd@iiitd.ac.in`, support phone is
 `+919217723387`, and administrator display name is `CiPD ADMIN`.
-The only approved outbound sender is `ipd.cp@iiitd.ac.in` (Google Workspace).
-Run `python3 deploy/configure_sender.py` to prepare that sender and pause mail;
-it preserves Instagram keys/settings, privately backs up the environment, and
-removes the old sender's password. Add the Workspace app password with
-`python3 deploy/configure_sender.py --set-password`; no password is echoed.
-Recreate the backend, run `python check_email.py` inside it and then the
-`--send-self` inbox test before enabling delivery. `SMTP_REQUIRED_FROM` blocks
-any mismatched sender. Preserve the automatic email cutoff when enabling mail.
+All outgoing messages use `cipd.ambassadors@gmail.com`. Run
+`python3 deploy/configure_sender.py --set-password`
+to enter the Gmail app password privately and pause delivery while configuring.
+Recreate the backend and run `python check_email.py` inside it to verify the login. The check
+also supports `--send-self` for an inbox test. Preserve the automatic email cutoff
+when enabling mail. A queue waits for its own sender to be configured.
 
 After upgrading the database/images, run `deployment_finalize.py` interactively
 inside the backend with `--current-admin-email` set to the existing administrator
@@ -170,6 +168,8 @@ curl --fail http://127.0.0.1:3100/ambassador/privacy -o /dev/null
 curl --fail http://127.0.0.1:3100/ambassador/api/health
 ```
 
+For a root-hosted preview, omit the leading `/ambassador` from these three URLs.
+
 The init service initializes a new empty database from the current schema without
 demo users and records migration checksums. It refuses an existing untracked
 database. Do not point it at the existing website database or import the local
@@ -189,7 +189,8 @@ From your laptop, open an SSH tunnel and leave it running:
 ssh -N -L 3100:127.0.0.1:3100 iiitd@192.168.1.78
 ```
 
-Open http://localhost:3100/ambassador/login. Verify login, register a test ambassador, help/contact,
+Open http://localhost:3100/login for a root build or
+http://localhost:3100/ambassador/login for a prefixed build. Verify login, register a test ambassador, help/contact,
 settings, campaign preview/edit/archive, rankings and activity logs. New database
 starts without historical campaigns or users. Set cipd@iiitd.ac.in as the support
 contact in Admin Settings. Do not send announcements to real users during tests.
@@ -211,14 +212,14 @@ Use the current site's HTTPS and route the portal under `/ambassador`. In
 deploy/.env set:
 
 ```sh
-AMBASSADOR_BASE_PATH=/ambassador
+NEXT_PUBLIC_BASE_PATH=/ambassador
 PUBLIC_FRONTEND_URL=https://cipd.iiitd.ac.in/ambassador
 FRONTEND_URL=https://cipd.iiitd.ac.in/ambassador
 INSTAGRAM_REDIRECT_URI=https://cipd.iiitd.ac.in/ambassador/api/ambassador/social-accounts/instagram/callback
 ```
 
 Register the identical redirect URI in Meta (coordinate with the Meta app
-administrator). A change to AMBASSADOR_BASE_PATH needs a frontend rebuild; URL
+administrator). A change to the base path needs a frontend rebuild; URL
 changes need the backend recreated. See the [launch handoff](LAUNCH_HANDOFF.md)
 for the tester steps.
 
@@ -236,7 +237,9 @@ docker compose --env-file deploy/.env -f compose.ambassador.yml -f compose.ambas
 
 Add a path-scoped route to a reviewed copy of the existing Caddyfile, inside the
 existing `cipd.iiitd.ac.in` site block and before its other handlers.
-[Caddyfile.example](Caddyfile.example) shows the block. It matches both
+[Caddyfile.example](Caddyfile.example) shows the full example, and
+[Caddyfile.ambassador.example](Caddyfile.ambassador.example) shows just the handlers
+to insert. They match both
 `/ambassador` and `/ambassador/*` and uses `handle`, not `handle_path`, so the
 prefix reaches the Next.js basePath build unchanged. Other paths, including
 `/ambassadors`, stay with the existing site.
@@ -269,6 +272,10 @@ docker compose --env-file deploy/.env -f compose.ambassador.yml -f compose.ambas
 - The portal HTTPS certificate, /ambassador/login and /ambassador/api/health
   work from outside college.
 - Registration/login work, and admin/ambassador access remains separated.
+- Confirm the login role tabs and password visibility controls work in a browser.
+  A successful HTML response alone does not prove Next.js hydration worked. Keep
+  the CMS's strict CSP scoped to non-portal paths and return exactly one
+  Next.js-compatible CSP for portal responses; see the routing fragment above.
 - Meta tester completes Instagram connect, returns to the portal, and syncs a
   genuine eligible post; missing metrics preserve the last successful values.
 - With SMTP checked, set EMAIL_DELIVERY_ENABLED=true and EMAIL_AUTOSEND_AFTER to

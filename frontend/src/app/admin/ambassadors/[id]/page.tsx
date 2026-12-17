@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
-type AmbassadorStatus = "ACTIVE" | "PENDING" | "SUSPENDED";
+type AmbassadorStatus = "ACTIVE" | "PENDING" | "SUSPENDED" | "LEFT";
 
 type Ambassador = {
   ambassador_id: number;
@@ -19,6 +19,7 @@ type Ambassador = {
   college_name: string;
   graduation_year: number;
   status: AmbassadorStatus;
+  test_archived_at: string | null;
   tester_invited_at: string | null;
   tester_accepted_at: string | null;
   pilot_stage: PilotStage;
@@ -36,7 +37,6 @@ type SocialAccount = {
 type Rating = {
   normalized_score: number;
   percentile_rank: number;
-  star_rating: number;
   campaign_id: number;
   calculated_at: string;
 } | null;
@@ -78,21 +78,6 @@ type AmbassadorDetailResponse = {
   submissions: Submission[];
 };
 
-
-function Stars({ count }: { count: number | null }) {
-  if (!count) {
-    return <span className="text-sm text-gray-600">Not rated</span>;
-  }
-
-  return (
-    <span className="text-xl tracking-wider text-[#F0C568]">
-      {"★".repeat(count)}
-      <span className="text-gray-200">
-        {"★".repeat(5 - count)}
-      </span>
-    </span>
-  );
-}
 
 export default function AmbassadorDetailPage() {
   const params = useParams();
@@ -173,7 +158,7 @@ export default function AmbassadorDetailPage() {
       }
 
       setMessage(
-        "Metrics refreshed from Instagram. Changed metrics automatically update campaign ratings and the leaderboard."
+        "Metrics refreshed from Instagram. Changed metrics automatically update campaign rankings."
       );
 
       await loadAmbassador();
@@ -325,14 +310,18 @@ export default function AmbassadorDetailPage() {
         </p>
       </section>
 
-      <TesterPilot
+      {ambassador.test_archived_at ? (
+        <p className="mb-6 rounded-xl border border-gray-200 bg-white p-4 text-sm text-gray-600">
+          Archived test profile. Its Instagram connection and campaign history are available here.
+        </p>
+      ) : <TesterPilot
         ambassadorId={ambassadorId}
         handle={ambassador.declared_instagram_handle}
         stage={ambassador.pilot_stage}
         invitedAt={ambassador.tester_invited_at}
         acceptedAt={ambassador.tester_accepted_at}
         onUpdated={loadAmbassador}
-      />
+      />}
 
       {message && (
         <section className="mb-6 rounded-xl border border-gray-200 bg-white p-4">
@@ -504,23 +493,6 @@ export default function AmbassadorDetailPage() {
             </div>
           )}
         </div>
-      </section>
-
-      {/* Rating */}
-      <section className="mt-6 rounded-2xl border border-gray-200 bg-white p-7 shadow-sm">
-        <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">
-          Current Award
-        </p>
-
-        <div className="mt-3">
-          <Stars count={rating?.star_rating ?? null} />
-        </div>
-
-        {!rating && (
-          <p className="mt-2 text-sm text-gray-600">
-            No rating has been calculated yet.
-          </p>
-        )}
       </section>
 
       {/* Real submissions */}

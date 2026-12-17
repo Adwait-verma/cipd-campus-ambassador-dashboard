@@ -1,7 +1,6 @@
 "use client";
 
 import { authFetch, LOGIN_PATH } from "@/lib/api";
-import MembershipControls from "@/components/MembershipControls";
 import ConnectionHealth from "@/components/ConnectionHealth";
 import { useEffect, useState } from "react";
 
@@ -345,7 +344,7 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        <p className="mb-5 text-sm text-gray-600">Instagram username provided at registration: {profile.declared_instagram_handle ? `@${profile.declared_instagram_handle}` : "Not provided"}. Your verified connected account is shown under Instagram.</p>
+        <p className="mb-5 text-sm text-gray-600">Instagram username for your next connection: {profile.declared_instagram_handle ? `@${profile.declared_instagram_handle}` : "Not provided"}. Your verified connected account is shown under Instagram.</p>
 
         {/* Editable information */}
         <div className="rounded-2xl border border-gray-200 bg-white p-7 shadow-sm">
@@ -477,7 +476,6 @@ export default function ProfilePage() {
       </section>
 
       {/* Status rule */}
-      <MembershipControls />
       <ConnectionHealth />
       <section className="mt-6 rounded-2xl border border-[#BDE3E0] bg-[#EDF8F7] p-5">
         <p className="font-semibold text-[#202629]">

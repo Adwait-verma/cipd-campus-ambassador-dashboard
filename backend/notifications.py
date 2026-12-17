@@ -1,15 +1,48 @@
 """Transactional email queue and monthly reach reports for the Campus Ambassador portal."""
 
 import os
+import re
 import smtplib
 import ssl
 from datetime import date, datetime, timedelta
 from email.message import EmailMessage
+from html import escape
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
 INDIA_TIME = ZoneInfo("Asia/Kolkata")
+PROGRAMME_SIGNATURE = (
+    "Campus Ambassador Programme Team\n"
+    "Centre for Intelligent Product Development (CiPD), IIIT-Delhi\n"
+    "Support: cipd@iiitd.ac.in\n"
+    "Website: https://cipd.iiitd.ac.in/"
+)
+BRANDED_EMAIL_KINDS = {"WELCOME", "CAMPAIGN", "MONTHLY_REPORT", "PASSWORD_RESET"}
+SUPPORT_EMAIL = "cipd@iiitd.ac.in"
+AUTOMATED_SENDER = "cipd.ambassadors@gmail.com"
+NO_REPLY_NOTICE = f"Please do not reply to this email. For help or support, contact {SUPPORT_EMAIL}."
+
+
+def branded_email_html(body: str) -> str:
+    def render_line(line: str) -> str:
+        label, separator, url = line.partition(": ")
+        if separator and re.fullmatch(r"https?://[^\s]+", url):
+            return f'<a href="{escape(url, quote=True)}">{escape(label)}</a>'
+        return escape(line)
+
+    paragraphs = "".join(
+        '<p style="margin:0 0 16px">'
+        + "<br>".join(render_line(line) for line in block.splitlines())
+        + "</p>"
+        for block in body.split("\n\n")
+    )
+    logo = escape(f"{portal_url()}/cipd-logo.png", quote=True)
+    return (
+        '<div style="max-width:620px;margin:0 auto;padding:24px;font:16px/1.55 Arial,sans-serif">'
+        f'{paragraphs}<div style="display:inline-block;background:#fff;padding:8px">'
+        f'<img src="{logo}" width="112" alt="CiPD, IIIT-Delhi"></div></div>'
+    )
 
 
 def previous_month(today: date | None = None) -> date:
@@ -30,9 +63,11 @@ def missing_email_settings() -> list[str]:
     if os.getenv("SMTP_USERNAME"):
         required.append("SMTP_PASSWORD")
     missing = [name for name in required if not os.getenv(name)]
-    approved = os.getenv("SMTP_REQUIRED_FROM", "").strip().lower()
-    if approved and os.getenv("SMTP_FROM", "").strip().lower() != approved:
-        missing.append("SMTP_FROM must match SMTP_REQUIRED_FROM")
+    sender = os.getenv("SMTP_FROM", "").strip().lower()
+    if sender and sender != AUTOMATED_SENDER:
+        missing.append(f"SMTP_FROM must be {AUTOMATED_SENDER}")
+    if sender == AUTOMATED_SENDER and os.getenv("SMTP_USERNAME", "").strip().lower() != AUTOMATED_SENDER:
+        missing.append(f"SMTP_USERNAME must be {AUTOMATED_SENDER}")
     return missing
 
 
@@ -57,26 +92,29 @@ def portal_url() -> str:
 def welcome_email_body(full_name: str, invite_url: str | None) -> str:
     body = (
         f"Hello {full_name},\n\n"
-        "Welcome to the Campus Ambassador Programme! Your account is ready. "
-        "You can explore campaigns now; scoring eligibility starts after your "
-        "Instagram account is verified.\n\n"
+        "Welcome to the CiPD Campus Ambassador Programme at IIIT-Delhi. Your portal account is ready. "
+        "You can browse campaigns now and become eligible for scoring after your Instagram account is verified.\n\n"
         "YOUR NEXT STEPS\n"
-        "1. Sign in and complete your ambassador profile.\n"
-        "2. Connect your Instagram Business or Creator account.\n"
-        "3. Open a campaign and read its dates, official content URL, "
-        "required hashtag and full guidelines.\n"
-        "4. Publish your post on your connected Instagram account during the campaign.\n"
-        "5. Submit the direct URL of your published post on the campaign page.\n"
-        "6. Instagram metrics and campaign ratings update automatically. "
+        "1. Sign in and check that your ambassador profile has the correct Instagram username. "
+        "The CiPD team will use that username to invite your Instagram Business or Creator account as a tester.\n"
+        "2. Once invited, sign in to that same account on Instagram. Open Settings → Website permissions → "
+        "Apps and websites → Tester invites and accept the programme invitation.\n"
+        "3. Connect your Instagram Business or Creator account from the Instagram section of the portal. "
+        "Approve access to Instagram insights when asked.\n"
+        "4. Open a campaign and check the dates and required hashtag. Open the approved content in Google Drive "
+        "from the campaign brief to preview and download the photos or video and copy the approved caption.\n"
+        "5. Publish using your connected Instagram account during the campaign. "
+        "Submit the direct URL of your published post on the campaign page.\n"
+        "6. Instagram metrics and campaign rankings update automatically. "
         "See Performance for overall and campaign results; campaign rankings are fixed after closing.\n\n"
     )
     if invite_url:
-        body += f"OFFICIAL WHATSAPP GROUP\nJoin using the admin-provided invite: {invite_url}\n\n"
+        body += f"OFFICIAL WHATSAPP GROUP\nJoin for programme updates and support: {invite_url}\n\n"
     return (
         body
         + f"Step-by-step guide: {portal_url()}/ambassador/guide\n"
         + f"Sign in: {portal_url()}/login\n\n"
-        + "Campus Ambassador Programme"
+        + PROGRAMME_SIGNATURE
     )
 
 
@@ -91,7 +129,7 @@ def queue_welcome_email(conn, user_id: int, full_name: str, invite_url: str | No
         RETURNING message_id
     """), {
         "user_id": user_id,
-        "subject": "Welcome | Your ambassador next steps",
+        "subject": "Welcome to the CiPD Campus Ambassador Programme",
         "body": welcome_email_body(full_name, invite_url),
     }).fetchone()
     return result is not None
@@ -134,7 +172,7 @@ def queue_broadcast(
 
 
 def campaign_email_subject(campaign: dict) -> str:
-    return f"New campaign: {campaign['title']}"
+    return f"New CiPD campaign: {campaign['title']}"
 
 
 def campaign_email_body(
@@ -145,25 +183,34 @@ def campaign_email_body(
     description = campaign.get("description") or "Read the full campaign brief in the portal."
     official_url = campaign.get("target_url") or "See the campaign page for official content."
     hashtag = campaign.get("mandatory_hashtag") or "None specified"
+    creative_url = campaign.get("creative_download_url")
+    creative_link = f"Download campaign materials: {creative_url}\n" if creative_url else ""
+    publishing_instruction = (
+        "Publish the approved content from the Google Drive link shared in the campaign brief "
+        "on Instagram during the campaign dates. Download the photo or video and use the approved caption and required hashtag."
+        if creative_url else
+        "Publish on Instagram during the campaign dates. Use the approved content from the shared Google Drive link "
+        "if one is included in the brief, and follow the caption and hashtag instructions."
+    )
     page_url = campaign_page_url or (
         f"{portal_url()}/ambassador/campaigns/{campaign['campaign_id']}"
     )
     return (
         f"Hello {full_name},\n\n"
-        f"A new campaign has been listed: {campaign['title']}\n\n"
+        f"You're invited to participate in {campaign['title']}. Review the dates and guidelines before publishing.\n\n"
         "CAMPAIGN DETAILS\n"
-        f"Campaign dates: {campaign['start_date']} to {campaign['end_date']}\n"
+        f"Campaign dates (India time): {campaign['start_date']} to {campaign['end_date']}\n"
         f"Official content URL: {official_url}\n"
-        f"Required hashtag: {hashtag}\n\n"
+        f"Required hashtag: {hashtag}\n"
+        f"{creative_link}\n"
         f"BRIEF AND GUIDELINES\n{description}\n\n"
         "WHAT TO DO\n"
         "1. Read the full brief and confirm your Instagram account is connected.\n"
-        "2. Publish on Instagram during the campaign dates, "
-        "following the guidelines and required hashtag.\n"
+        f"2. {publishing_instruction}\n"
         "3. Submit the direct URL of your published post on the campaign page.\n"
-        "4. Instagram metrics and campaign ratings update automatically. Check Performance after the next update.\n\n"
+        "4. Instagram metrics and campaign rankings update automatically. Check Performance after the next update.\n\n"
         f"Open campaign: {page_url}\n\n"
-        "Campus Ambassador Programme\n"
+        f"{PROGRAMME_SIGNATURE}\n\n"
         "You received this announcement because you registered as an ambassador."
     )
 
@@ -207,7 +254,7 @@ def queue_password_reset_email(
         "This link expires in 30 minutes and can be used only once. If you did "
         "not request this change, you can ignore this email. Your existing "
         "password remains unchanged.\n\n"
-        "Campus Ambassador Programme"
+        f"{PROGRAMME_SIGNATURE}"
     )
     result = conn.execute(text("""
         INSERT INTO email_outbox (
@@ -238,7 +285,7 @@ def queue_password_changed_email(
         "Your Campus Ambassador portal password was changed successfully. If you did not "
         "make this change, contact the programme administrator immediately.\n\n"
         f"Sign in: {portal_url()}/login\n\n"
-        "Campus Ambassador Programme"
+        f"{PROGRAMME_SIGNATURE}"
     )
     result = conn.execute(text("""
         INSERT INTO email_outbox (
@@ -259,7 +306,7 @@ def queue_password_changed_email(
 
 
 def monthly_metrics(conn, month: date) -> list[dict]:
-    """Return monthly verified metrics plus the latest stored normalized rating."""
+    """Return monthly verified metrics and the overall ranking."""
     rows = conn.execute(text("""
         WITH month_posts AS (
             SELECT cp.post_id, cp.ambassador_id, cp.platform, cp.campaign_id
@@ -271,17 +318,16 @@ def monthly_metrics(conn, month: date) -> list[dict]:
             SELECT DISTINCT ON (ms.post_id)
                 ms.post_id, ms.reach_count, ms.likes_count,
                 ms.comments_count, ms.shares_count, ms.saves_count
-            FROM instagram_metric_snapshots ms
+            FROM metric_snapshots ms
             JOIN month_posts mp ON mp.post_id = ms.post_id
-            WHERE ms.fetched_at <= LEAST(CURRENT_TIMESTAMP,
+            WHERE ms.fetched_at <= CURRENT_TIMESTAMP AND (ms.closing_verification OR ms.fetched_at <=
                 (SELECT ((c.end_date+1)::TIMESTAMP AT TIME ZONE 'Asia/Kolkata') FROM campaigns c WHERE c.campaign_id=mp.campaign_id))
             ORDER BY ms.post_id, ms.fetched_at DESC, ms.snapshot_id DESC
         ), latest_ratings AS (
             SELECT DISTINCT ON (ar.ambassador_id)
                 ar.ambassador_id,
                 ar.normalized_score,
-                ar.percentile_rank,
-                ar.star_rating
+                ar.percentile_rank
             FROM ambassador_ratings ar
             WHERE ar.calculated_at <= CURRENT_TIMESTAMP
             ORDER BY ar.ambassador_id, ar.calculated_at DESC, ar.rating_id DESC
@@ -297,7 +343,6 @@ def monthly_metrics(conn, month: date) -> list[dict]:
             COUNT(ls.post_id)::BIGINT AS verified_posts,
             lr.normalized_score,
             lr.percentile_rank,
-            lr.star_rating,
             lr.current_rank
         FROM users u
         JOIN ambassadors a ON a.user_id = u.user_id
@@ -308,7 +353,7 @@ def monthly_metrics(conn, month: date) -> list[dict]:
           AND a.left_at IS NULL AND a.status IN ('ACTIVE','PENDING')
           AND u.created_at < :month_end
         GROUP BY u.user_id, a.ambassador_id, u.full_name,
-            lr.normalized_score, lr.percentile_rank, lr.star_rating,
+            lr.normalized_score, lr.percentile_rank,
             lr.current_rank
         ORDER BY lr.current_rank NULLS LAST, u.user_id ASC
     """), {"month_start": month, "month_end": next_month(month)}).fetchall()
@@ -324,9 +369,9 @@ def monthly_metrics(conn, month: date) -> list[dict]:
             SELECT DISTINCT ON (ms.post_id)
                 ms.post_id, ms.reach_count, ms.likes_count,
                 ms.comments_count, ms.shares_count, ms.saves_count
-            FROM instagram_metric_snapshots ms
+            FROM metric_snapshots ms
             JOIN month_posts mp ON mp.post_id = ms.post_id
-            WHERE ms.fetched_at <= LEAST(CURRENT_TIMESTAMP,
+            WHERE ms.fetched_at <= CURRENT_TIMESTAMP AND (ms.closing_verification OR ms.fetched_at <=
                 (SELECT ((c.end_date+1)::TIMESTAMP AT TIME ZONE 'Asia/Kolkata') FROM campaigns c WHERE c.campaign_id=mp.campaign_id))
             ORDER BY ms.post_id, ms.fetched_at DESC, ms.snapshot_id DESC
         )
@@ -353,10 +398,10 @@ def monthly_metrics(conn, month: date) -> list[dict]:
     result = []
     for row in rows:
         item = dict(row._mapping)
-        rating = overall.get(item['ambassador_id'])
-        for key in ('normalized_score','percentile_rank','star_rating'):
-            item[key] = rating[key] if rating else None
-        item['current_rank'] = rating['rank'] if rating else None
+        ranking = overall.get(item['ambassador_id'])
+        for key in ('normalized_score', 'percentile_rank'):
+            item[key] = ranking[key] if ranking else None
+        item['current_rank'] = ranking['rank'] if ranking else None
         item["platform_metrics"] = platforms_by_ambassador.get(
             item["ambassador_id"], []
         )
@@ -378,13 +423,12 @@ def format_platform_metrics(platforms: list[dict]) -> str:
 
 def monthly_email_body(row: dict, label: str, benchmark: str) -> str:
     if row["normalized_score"] is None:
-        rating = "Not calculated yet. A rating appears after verified campaign metrics are calculated."
+        ranking = "Not ranked yet. Your rank appears once eligible campaign metrics are verified."
     else:
-        rating = (
+        ranking = (
             f"Rank: #{row['current_rank']}\n"
             f"Normalized score: {float(row['normalized_score']):.2f}\n"
-            f"Percentile: {float(row['percentile_rank']):.2f}%\n"
-            f"Star rating: {row['star_rating']} stars"
+            f"Percentile: {float(row['percentile_rank']):.2f}%"
         )
     return (
         f"Hello {row['full_name']},\n\n"
@@ -396,19 +440,19 @@ def monthly_email_body(row: dict, label: str, benchmark: str) -> str:
         f"Verified campaign posts: {row['verified_posts']}\n\n"
         "BY SOCIAL PLATFORM\n"
         f"{format_platform_metrics(row['platform_metrics'])}\n\n"
-        "YOUR LATEST CALCULATED RATING\n"
-        f"{rating}\n\n"
+        "YOUR LATEST OVERALL RANKING\n"
+        f"{ranking}\n\n"
         "TOP 10 NORMALIZED LEADERBOARD BENCHMARK\n"
         f"{benchmark}\n\n"
         "Monthly activity uses posts published in this calendar month and their "
-        "latest verified cumulative metrics, with ended campaigns fixed at closing. "
+        "latest verified cumulative metrics, with ended campaigns fixed after final verification. "
         "These are cumulative measurements, not a month-end snapshot or monthly growth. "
-        "Ratings are the latest stored calculations at report generation and may "
+        "The overall ranking is current at report generation and may "
         "reflect campaigns outside this month. The top 10 is ordered by "
         "normalized score, not raw reach; platform figures show each leader's "
         "verified activity for this report month.\n\n"
         f"View performance: {portal_url()}/ambassador/performance\n\n"
-        "Campus Ambassador Programme"
+        f"{PROGRAMME_SIGNATURE}"
     )
 
 
@@ -420,11 +464,10 @@ def queue_monthly_reports(conn, month: date) -> int:
     benchmark = "\n".join(
         f"{row['current_rank']}. {row['full_name']}: normalized score "
         f"{float(row['normalized_score']):.2f}, "
-        f"{float(row['percentile_rank']):.2f} percentile, "
-        f"{row['star_rating']} stars\n"
+        f"{float(row['percentile_rank']):.2f} percentile\n"
         f"{format_platform_metrics(row['platform_metrics'])}"
         for row in leaders
-    ) or "No calculated ambassador ratings were available at report generation."
+    ) or "No ambassador rankings were available at report generation."
     label = month.strftime("%B %Y")
     queued = 0
     for row in rows:
@@ -492,10 +535,17 @@ def deliver_pending(engine, limit: int = 100, include_older: bool = False) -> di
         else:
             try:
                 message = EmailMessage()
-                message["From"] = os.environ["SMTP_FROM"]
+                kind = getattr(job, "kind", "WELCOME")
+                message["From"] = AUTOMATED_SENDER
                 message["To"] = recipient
                 message["Subject"] = job.subject
-                message.set_content(job.body)
+                body = job.body
+                if kind in BRANDED_EMAIL_KINDS:
+                    body = f"{body.rstrip()}\n\n{NO_REPLY_NOTICE}"
+                    message["Reply-To"] = SUPPORT_EMAIL
+                message.set_content(body)
+                if kind in BRANDED_EMAIL_KINDS:
+                    message.add_alternative(branded_email_html(body), subtype="html")
                 host = os.environ["SMTP_HOST"]
                 port = int(os.getenv("SMTP_PORT", "587"))
                 with smtplib.SMTP(host, port, timeout=20) as smtp:

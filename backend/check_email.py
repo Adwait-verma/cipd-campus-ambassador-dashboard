@@ -7,6 +7,7 @@ import ssl
 from email.message import EmailMessage
 
 from dotenv import load_dotenv
+from notifications import AUTOMATED_SENDER, missing_email_settings
 
 
 def main() -> int:
@@ -19,13 +20,10 @@ def main() -> int:
     args = parser.parse_args()
     load_dotenv()
 
-    approved = os.getenv("SMTP_REQUIRED_FROM", "").strip().lower()
-    if approved and os.getenv("SMTP_FROM", "").strip().lower() != approved:
-        print("SMTP_FROM must match the approved SMTP_REQUIRED_FROM sender.")
-        return 1
-
-    required = ("SMTP_HOST", "SMTP_FROM", "SMTP_USERNAME", "SMTP_PASSWORD")
-    missing = [name for name in required if not os.getenv(name)]
+    sender = AUTOMATED_SENDER
+    missing = missing_email_settings()
+    if not os.getenv("SMTP_PASSWORD") and "SMTP_PASSWORD" not in missing:
+        missing.append("SMTP_PASSWORD")
     if missing:
         print("Missing SMTP settings: " + ", ".join(missing))
         return 1
@@ -38,11 +36,11 @@ def main() -> int:
             if os.getenv("SMTP_USE_TLS", "true").lower() == "true":
                 smtp.starttls(context=ssl.create_default_context())
                 smtp.ehlo()
-            smtp.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
+            smtp.login(sender, os.environ["SMTP_PASSWORD"])
             if args.send_self:
                 message = EmailMessage()
-                message["From"] = os.environ["SMTP_FROM"]
-                message["To"] = os.environ["SMTP_FROM"]
+                message["From"] = sender
+                message["To"] = sender
                 message["Subject"] = "Campus Ambassador portal email delivery test"
                 message.set_content(
                     "This is a one-time sender test. No ambassador or queued email was sent."

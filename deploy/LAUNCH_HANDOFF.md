@@ -7,7 +7,7 @@ Start with a limited Instagram tester pilot. A team member with Meta app admin a
 | Instagram pilot | Use the existing Meta app. Collect each pilot ambassador's professional Instagram username and track invite acceptance, consent and metrics verification. |
 | Website | Use the existing domain and HTTPS. Prepare a prefix-aware build and update the existing Caddy route using server SSH and sudo access. |
 | Privacy and deletion | Publish programme privacy and terms pages, add deletion instructions, and designate an owner for requests sent to `cipd@iiitd.ac.in`. |
-| Email | Configure the approved sender `ipd.cp@iiitd.ac.in` with a Google Workspace app password or an IT-approved relay. Test delivery before enabling the queue. |
+| Email | Configure and verify `cipd.ambassadors@gmail.com` for all outgoing mail. |
 | Admin and support | Set `CiPD ADMIN` and `cipd@iiitd.ac.in`, verify the public number `+91 92177 23387` and save the supplied WhatsApp invite through Admin Settings. |
 | Readiness | Complete one invited account's journey through scoring. Track Meta App Review separately for wider Instagram onboarding. |
 
@@ -45,7 +45,7 @@ If the Instagram Business Login setup requires a separate data deletion or deaut
 
 ## Website deployment
 
-1. Add a Next.js base path for `/ambassador`. Audit browser redirects, API requests, assets, reset and welcome email links, callbacks, and the existing internal `/ambassador/*` routes. Start with `frontend/next.config.ts`, `frontend/src/lib/api.ts`, the auth pages, `backend/main.py` and `backend/notifications.py`.
+1. Set `NEXT_PUBLIC_BASE_PATH=/ambassador` in `deploy/.env` and rebuild the frontend. Next.js handles its own links and router navigation, and the portal prefixes native fetch requests and sign-in redirects explicitly. Internal ambassador dashboard routes sit under `/ambassador/ambassador/*` in the public build. Verify registration, redirects, emails and policies through the SSH tunnel before switching public traffic.
 2. Point `PUBLIC_FRONTEND_URL` and `FRONTEND_URL` to the mounted portal. With the current callback route, the expected public URI is `https://cipd.iiitd.ac.in/ambassador/api/ambassador/social-accounts/instagram/callback`. Verify it in the deployed build, then put the exact same value in `INSTAGRAM_REDIRECT_URI` and Meta.
 3. Back up the ambassador database and existing Caddyfile. Route the exact `/ambassador` path and `/ambassador/*` to the ambassador frontend on the current HTTPS site. Preserve the prefix for the Next.js build and preserve the existing site's routes. Validate the whole Caddy config before reloading and test both sites afterward. [Deployment and rollback](README.md) · [Next.js base path](https://nextjs.org/docs/app/api-reference/config/next-config-js/basePath) · [Caddy route handling](https://caddyserver.com/docs/caddyfile/directives/handle)
 
@@ -61,16 +61,16 @@ The privacy and terms pages and the path-aware production build are now implemen
 | Administrator name | `CiPD ADMIN` |
 | Administrator login and public help email | `cipd@iiitd.ac.in` |
 | Public help phone | `+91 92177 23387` |
-| Only approved outgoing sender | `ipd.cp@iiitd.ac.in` |
+| Outgoing senders | `cipd.ambassadors@gmail.com` for all outgoing mail |
 | Mail provider | Google Workspace |
 | SMTP server | `smtp.gmail.com` |
 | SMTP port and encryption | `587` with STARTTLS |
-| WhatsApp group invite | [Open the programme invite](https://chat.whatsapp.com/JDQZl2dTxyE3xisyzcor0D) |
+| WhatsApp group invite | Save the current invite in Admin Settings. |
 
 Save the supplied group link through Admin Settings and verify it opens from an
 ambassador account. Retain the existing Instagram integration values on the server.
 
-- Use `ipd.cp@iiitd.ac.in` as the only outgoing sender. `python3 deploy/configure_sender.py` prepares the sender with automatic delivery paused. Use `--set-password` to enter the Google app password privately, or arrange a relay with IT if the college restricts app passwords. Keep existing Instagram and database values on the server. [Google Workspace SMTP](https://knowledge.workspace.google.com/admin/gmail/send-email-from-a-printer-scanner-or-app)
+- Run `python3 deploy/configure_sender.py --set-password` and enter the Gmail app password privately. The helper pauses delivery during setup. Verify the SMTP login before switching delivery back on.
 - Reload the backend and verify SMTP with `check_email.py`, then use its `--send-self` option to test receipt. Review the existing outbox and activation cutoff before enabling automatic delivery. Verify welcome and password reset email from the new address with controlled recipients.
 - After applying the migration and rebuilding, run `deployment_finalize.py --current-admin-email <existing-admin-email>` interactively in the backend container. It changes the existing administrator to `CiPD ADMIN` and `cipd@iiitd.ac.in`, applies the support details, and prints a generated portal password. Record it privately. Use **Admin Settings** to enter the WhatsApp invite. Verify the join link from an ambassador account.
 
@@ -87,7 +87,7 @@ ambassador account. Retain the existing Instagram integration values on the serv
 
 | Handoff item | Change |
 | --- | --- |
-| Portal under `/ambassador` | `frontend/next.config.ts` sets the Next.js `basePath` from `NEXT_PUBLIC_BASE_PATH`. The Docker build defaults it to `/ambassador` through `AMBASSADOR_BASE_PATH` in `deploy/.env`; local `npm run dev` stays at the root. `frontend/src/lib/api.ts` prefixes API calls and sign-in redirects. Plain `fetch`/`window.location` uses on the auth and dashboard pages were updated. The container health check follows the prefix. |
+| Portal under `/ambassador` | Set `NEXT_PUBLIC_BASE_PATH=/ambassador` for the public frontend build. Leave the path empty for the original SSH preview. Compose also accepts `AMBASSADOR_BASE_PATH` when the primary variable is unset. `frontend/src/lib/api.ts` prefixes API calls and sign-in redirects. The container health check follows the prefix. |
 | Instagram callback | The `/api` rewrite is served at `/ambassador/api/*`, so the callback is `https://cipd.iiitd.ac.in/ambassador/api/ambassador/social-accounts/instagram/callback`. Backend email, reset and OAuth return links append to `PUBLIC_FRONTEND_URL`/`FRONTEND_URL`, so set both to `https://cipd.iiitd.ac.in/ambassador`. |
 | Caddy route | `deploy/Caddyfile.example` now contains a path-scoped `handle` block for `/ambassador` and `/ambassador/*` to paste into the existing site block. |
 | Privacy, deletion and terms | Public pages `/ambassador/privacy` (with `#data-deletion`) and `/ambassador/terms`, no sign-in needed. They are linked from sign-in, registration and Help & Contact. The registration page states that registering accepts the terms. |
@@ -113,7 +113,7 @@ ambassador account. Retain the existing Instagram integration values on the serv
 - Owner of the `cipd@iiitd.ac.in` deletion inbox, and the internal procedure for verification, removal or anonymisation, and backup expiry. The privacy page describes the process but deliberately gives no retention timeline.
 - Legal or college review of the privacy and terms text, or replacing it with applicable IIIT-Delhi pages. The text and its *Last updated* date are in `frontend/src/app/privacy/page.tsx`, `frontend/src/app/terms/page.tsx` and `frontend/src/components/PolicyLayout.tsx`.
 - Whether Instagram Business Login in the Meta app requires a separate deauthorize or data-deletion **callback** endpoint. None is implemented; the instructions URL covers the Basic settings field.
-- Google Workspace app password versus an IT-approved relay for `ipd.cp@iiitd.ac.in`.
+- SMTP credentials for cipd.ambassadors@gmail.com.
 
 ### Restoring the previous website route
 
