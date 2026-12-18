@@ -238,7 +238,10 @@ class NotificationTests(unittest.TestCase):
         smtp.starttls.assert_called_once()
         smtp.login.assert_called_once_with(sender, password)
         message = smtp.send_message.call_args.args[0]
-        self.assertEqual(message["From"], sender)
+        self.assertEqual(message["From"].addresses[0].addr_spec, sender)
+        self.assertEqual(message["From"].addresses[0].display_name, "CiPD Campus Ambassador Programme")
+        self.assertIsNotNone(message["Date"].datetime)
+        self.assertRegex(message["Message-ID"], r"^<[^<>]+@cipd\.iiitd\.ac\.in>$")
         for content_type in ("plain", "html") if kind != "BROADCAST" else ("plain",):
             body = message.get_body(preferencelist=(content_type,)).get_content()
             self.assertEqual("Please do not reply" in body, kind != "BROADCAST")

@@ -182,14 +182,19 @@ export default function RegisterPage() {
               onSubmit={handleSubmit}
               className="mt-8 rounded-2xl border border-gray-200 bg-white p-7 shadow-sm"
             >
+              <p className="mb-5 text-sm text-gray-600">All registration fields are required.</p>
               <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
 
                 <div className="md:col-span-2">
-                  <label className="text-xs font-semibold uppercase tracking-wider text-gray-600">
+                  <label htmlFor="full-name" className="text-xs font-semibold uppercase tracking-wider text-gray-600">
                     Full name
                   </label>
 
                   <input
+                    id="full-name"
+                    name="full_name"
+                    required
+                    autoComplete="name"
                     value={form.fullName}
                     onChange={(e) =>
                       updateField("fullName", e.target.value)
@@ -200,11 +205,15 @@ export default function RegisterPage() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold uppercase tracking-wider text-gray-600">
+                  <label htmlFor="email" className="text-xs font-semibold uppercase tracking-wider text-gray-600">
                     Email
                   </label>
 
                   <input
+                    id="email"
+                    name="email"
+                    required
+                    autoComplete="email"
                     type="email"
                     value={form.email}
                     onChange={(e) =>
@@ -216,10 +225,13 @@ export default function RegisterPage() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold uppercase tracking-wider text-gray-600">
+                  <label htmlFor="phone-number" className="text-xs font-semibold uppercase tracking-wider text-gray-600">
                     Mobile number (WhatsApp)
                   </label>
                   <input
+                    id="phone-number"
+                    name="phone_number"
+                    required
                     type="tel"
                     autoComplete="tel"
                     value={form.phoneNumber}
@@ -237,11 +249,15 @@ export default function RegisterPage() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold uppercase tracking-wider text-gray-600">
+                  <label htmlFor="college-name" className="text-xs font-semibold uppercase tracking-wider text-gray-600">
                     College / University
                   </label>
 
                   <input
+                    id="college-name"
+                    name="college_name"
+                    required
+                    autoComplete="organization"
                     value={form.college}
                     onChange={(e) =>
                       updateField("college", e.target.value)
@@ -252,11 +268,14 @@ export default function RegisterPage() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold uppercase tracking-wider text-gray-600">
+                  <label htmlFor="graduation-year" className="text-xs font-semibold uppercase tracking-wider text-gray-600">
                     Graduation year
                   </label>
 
                   <input
+                    id="graduation-year"
+                    name="graduation_year"
+                    required
                     type="number"
                     min="2026"
                     max="2035"
@@ -282,11 +301,15 @@ export default function RegisterPage() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold uppercase tracking-wider text-gray-600">
+                  <label htmlFor="new-password" className="text-xs font-semibold uppercase tracking-wider text-gray-600">
                     Password
                   </label>
 
                   <PasswordInput
+                    id="new-password"
+                    name="password"
+                    required
+                    autoComplete="new-password"
                     type="password"
                     value={form.password}
                     onChange={(e) =>
@@ -298,11 +321,15 @@ export default function RegisterPage() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold uppercase tracking-wider text-gray-600">
+                  <label htmlFor="confirm-password" className="text-xs font-semibold uppercase tracking-wider text-gray-600">
                     Confirm password
                   </label>
 
                   <PasswordInput
+                    id="confirm-password"
+                    name="confirm_password"
+                    required
+                    autoComplete="new-password"
                     type="password"
                     value={form.confirmPassword}
                     onChange={(e) =>
@@ -321,17 +348,15 @@ export default function RegisterPage() {
               )}
 
               {success && (
-                <div className="mt-5 rounded-xl border border-[#BDE3E0] bg-[#EDF8F7] p-5">
+                <div role="status" className="mt-5 rounded-xl border border-[#BDE3E0] bg-[#EDF8F7] p-5">
                   <p className="font-semibold text-[#238C89]">
                     Registration successful.
                   </p>
 
                   <p className="mt-2 text-sm leading-6 text-gray-500">
-                    Your account has been saved successfully. Your ambassador
-                    profile is currently pending Instagram verification. Your
-                    onboarding guide has been queued for email, including the
-                    WhatsApp group invite if it is available. Email delivery
-                    depends on the portal&apos;s mail configuration.
+                    Your profile is pending Instagram verification.{" "}
+                    <Link href="/login" className="font-semibold text-[#238C89] underline">Sign in</Link>
+                    {" "}and open <strong>How It Works</strong> for the setup steps and WhatsApp invite.
                   </p>
                 </div>
               )}
@@ -349,6 +374,11 @@ export default function RegisterPage() {
               >
                 Create Ambassador Account
               </button>
+
+              <p className="mt-4 break-words text-sm leading-6 text-gray-600">
+                Your welcome email comes from <strong>cipd.ambassadors@gmail.com</strong>.
+                If it doesn&apos;t appear in your inbox, check Spam and select <strong>Not spam</strong>.
+              </p>
             </form>
 
             <div className="mt-6 text-center">

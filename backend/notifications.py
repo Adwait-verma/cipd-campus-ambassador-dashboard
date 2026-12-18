@@ -5,7 +5,9 @@ import re
 import smtplib
 import ssl
 from datetime import date, datetime, timedelta
+from email.headerregistry import Address
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 from html import escape
 from zoneinfo import ZoneInfo
 
@@ -22,6 +24,16 @@ BRANDED_EMAIL_KINDS = {"WELCOME", "CAMPAIGN", "MONTHLY_REPORT", "PASSWORD_RESET"
 SUPPORT_EMAIL = "cipd@iiitd.ac.in"
 AUTOMATED_SENDER = "cipd.ambassadors@gmail.com"
 NO_REPLY_NOTICE = f"Please do not reply to this email. For help or support, contact {SUPPORT_EMAIL}."
+
+
+def programme_message(recipient: str, subject: str) -> EmailMessage:
+    message = EmailMessage()
+    message["From"] = Address("CiPD Campus Ambassador Programme", addr_spec=AUTOMATED_SENDER)
+    message["To"] = recipient
+    message["Subject"] = subject
+    message["Date"] = formatdate(usegmt=True)
+    message["Message-ID"] = make_msgid(domain="cipd.iiitd.ac.in")
+    return message
 
 
 def branded_email_html(body: str) -> str:
@@ -534,11 +546,8 @@ def deliver_pending(engine, limit: int = 100, include_older: bool = False) -> di
             failure = "Recipient account no longer exists."
         else:
             try:
-                message = EmailMessage()
+                message = programme_message(recipient, job.subject)
                 kind = getattr(job, "kind", "WELCOME")
-                message["From"] = AUTOMATED_SENDER
-                message["To"] = recipient
-                message["Subject"] = job.subject
                 body = job.body
                 if kind in BRANDED_EMAIL_KINDS:
                     body = f"{body.rstrip()}\n\n{NO_REPLY_NOTICE}"

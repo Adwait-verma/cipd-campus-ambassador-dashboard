@@ -200,6 +200,16 @@ export default function AmbassadorDashboard() {
 
       </section>
 
+      {profile.status === "PENDING" && (
+        <section className="mb-6 rounded-2xl border border-[#BDE3E0] bg-[#EDF8F7] p-5">
+          <h2 className="font-bold text-[#202629]">Get started as an ambassador</h2>
+          <p className="mt-1 text-sm text-gray-600">Follow the Instagram setup steps and join the programme WhatsApp group.</p>
+          <Link href="/ambassador/guide" className="mt-3 inline-block text-sm font-semibold text-[#238C89] underline">
+            Open How It Works
+          </Link>
+        </section>
+      )}
+
       {/* Real metric cards */}
       <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
         {metricCards.map((metric) => (

@@ -4,10 +4,9 @@ import argparse
 import os
 import smtplib
 import ssl
-from email.message import EmailMessage
 
 from dotenv import load_dotenv
-from notifications import AUTOMATED_SENDER, missing_email_settings
+from notifications import AUTOMATED_SENDER, missing_email_settings, programme_message
 
 
 def main() -> int:
@@ -38,10 +37,7 @@ def main() -> int:
                 smtp.ehlo()
             smtp.login(sender, os.environ["SMTP_PASSWORD"])
             if args.send_self:
-                message = EmailMessage()
-                message["From"] = sender
-                message["To"] = sender
-                message["Subject"] = "Campus Ambassador portal email delivery test"
+                message = programme_message(sender, "Campus Ambassador portal email delivery test")
                 message.set_content(
                     "This is a one-time sender test. No ambassador or queued email was sent."
                 )

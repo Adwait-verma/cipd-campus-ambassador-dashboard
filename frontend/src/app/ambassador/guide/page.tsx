@@ -6,8 +6,8 @@ import { useEffect, useState } from "react";
 
 const steps = [
   {
-    title: "Read your welcome email",
-    body: "At first sign-in, check your email for onboarding steps. If the group invite is available, use it to join; otherwise check this page later. Keep your profile details up to date.",
+    title: "Set up your Instagram profile",
+    body: "Check that the Instagram username in your portal profile is correct. If your Instagram account is personal, switch it to a professional account and choose Business or Creator.",
     href: "/ambassador/profile",
     action: "Open profile",
   },
@@ -46,16 +46,17 @@ const steps = [
 ];
 
 export default function AmbassadorGuidePage() {
-  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [inviteUrl, setInviteUrl] = useState<string | null>();
+  const [inviteError, setInviteError] = useState(false);
 
   useEffect(() => {
     authFetch("http://127.0.0.1:8000/ambassador/whatsapp-group")
       .then(async (response) => {
-        if (!response.ok) return;
+        if (!response.ok) throw new Error("Could not load the group invite");
         const data = await response.json();
         setInviteUrl(data.whatsapp_group_invite_url || null);
       })
-      .catch(() => {});
+      .catch(() => setInviteError(true));
   }, []);
 
   return (
@@ -66,18 +67,22 @@ export default function AmbassadorGuidePage() {
           From registration to ranking
         </h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-gray-600">
-          Set up Instagram once, then follow the brief for each campaign. Each Instagram post can earn credit in one campaign.
+          Follow the steps below to set up Instagram and join the programme. Each Instagram post can earn credit in one campaign.
         </p>
       </section>
 
       <section className="mb-6 rounded-2xl border border-[#BDE3E0] bg-[#EDF8F7] p-6">
         <h2 className="font-bold text-[#202629]">Official WhatsApp group</h2>
-        {inviteUrl ? (
+        {inviteError ? (
+          <p className="mt-2 text-sm text-gray-600">Couldn&apos;t load the group invite. Refresh this page to try again.</p>
+        ) : inviteUrl ? (
           <a href={inviteUrl} target="_blank" rel="noreferrer" className="mt-3 inline-block font-semibold text-[#238C89] underline">
             Open group invite ↗
           </a>
         ) : (
-          <p className="mt-2 text-sm text-gray-600">The admin has not posted a group invite yet. You can continue with the other steps.</p>
+          <p className="mt-2 text-sm text-gray-600">
+            {inviteUrl === undefined ? "Loading the group invite…" : "The group invite isn’t available yet. You can continue with the setup steps."}
+          </p>
         )}
       </section>
 
